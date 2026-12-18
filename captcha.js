@@ -243,6 +243,10 @@ export async function ocrWithVision(buf, { describe } = {}) {
       clean = toks[0] || '';
     }
     if (!clean || clean.length > 12) return { text: '', reason: 'the vision model did not answer with captcha characters' };
+    // Prose was accepted as an answer: "I am sorry, I cannot read this image" came back as the word
+    // "cannot" and would have been typed into the box. A captcha code carries a digit or an upper-case
+    // letter; a plain lower-case word is the model talking, not reading.
+    if (!/[0-9]/.test(clean) && !/[A-Z]/.test(clean)) return { text: '', reason: 'the vision model answered with a word, not captcha characters' };
     return { text: clean, reason: '' };
   } catch (e) { return { text: '', reason: 'the vision model failed: ' + String(e.message || e).slice(0, 120) }; }
 }

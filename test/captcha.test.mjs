@@ -8,13 +8,25 @@ import path from 'node:path';
 let n = 0;
 const ok = (m) => { n++; console.log('  ok ' + n + ' ' + m); };
 
-// a fake page: `left` is how many polls still show a captcha before it clears
+// a fake page: `left` is how many polls still show a captcha before it clears. readAnswer measures the
+// widget box, then captures the picture through CDP (Page.captureScreenshot), so the fixture answers
+// both: a box for a selector argument, and a CDP session that returns bytes.
 const fakePage = ({ left = 0, widget = true } = {}) => {
   let polls = 0;
+  const shot = Buffer.from('not-a-real-png-' + Math.random().toString(36).slice(2));
   return {
     polls: () => polls,
-    evaluate: async () => { polls++; return polls > left ? null : 'recaptcha'; },
-    $: async () => (widget ? { screenshot: async () => Buffer.from('not-a-real-png') } : null),
+    evaluate: async (fn, arg) => {
+      polls++;
+      if (typeof arg === 'string') return widget ? { x: 10, y: 10, width: 120, height: 40 } : null;
+      if (arg === undefined) return '';
+      return polls > left ? null : 'recaptcha';
+    },
+    $: async () => (widget ? { screenshot: async () => shot } : null),
+    createCDPSession: async () => ({ send: async () => ({ data: shot.toString('base64') }) }),
+    frames: () => [],
+    mouse: { click: async () => {} },
+    screenshot: async () => (widget ? shot : Buffer.alloc(0)),
   };
 };
 const noSleep = async () => {};
@@ -49,7 +61,7 @@ assert.equal(a2.text, 'Q9WZ'); assert.equal(a2.via, 'vision'); ok('vision used w
 
 // 10: both failing is a named give-up, not a guess
 const a3 = await readAnswer(fakePage(), { kind: 'recaptcha', ocr: async () => '', vision: async () => '' });
-assert.equal(a3.text, ''); assert.match(a3.reason, /neither the farm OCR nor the vision model/); ok('no answer is reported, never invented');
+assert.equal(a3.text, ''); assert.match(a3.reason, /neither reader gave text/); ok('no answer is reported, never invented');
 
 // 11: no widget to screenshot is named too
 const a4 = await readAnswer(fakePage({ widget: false }), { kind: 'recaptcha', ocr: async () => 'x' });
@@ -92,7 +104,7 @@ assert.equal(f4.text, ''); assert.match(f4.reason, /widget image was empty/); ok
 const v1 = await ocrWithVision(Buffer.from('x'), { describe: async () => ' 7HK2 ' });
 assert.equal(v1.text, '7HK2'); ok('vision reader keeps only the characters');
 const v2 = await ocrWithVision(Buffer.from('x'), { describe: async () => 'I am sorry, I cannot read this image.' });
-assert.equal(v2.text, ''); assert.match(v2.reason, /did not answer with captcha characters/); ok('a vision answer that is prose is refused');
+assert.equal(v2.text, ''); assert.match(v2.reason, /answered with a word, not captcha characters/); ok('a vision answer that is prose is refused');
 const v3 = await ocrWithVision(Buffer.from('x'), {});
 assert.equal(v3.text, ''); assert.match(v3.reason, /no vision model is available/); ok('no vision model is named');
 

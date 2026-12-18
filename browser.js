@@ -230,6 +230,9 @@ export async function uploadToPage(sid, args = {}, ctx = {}) {
   const abs = path.resolve(root, rel);
   if (!abs.startsWith(path.resolve(root) + path.sep)) return 'error: the file has to be inside the work dir';
   if (!fs.existsSync(abs)) return 'error: no such file in the work dir: ' + rel;
+  // declared before both branches use it: the Playwright branch referenced `selector` before its own
+  // declaration, so a pw upload threw "Cannot access 'selector' before initialization"
+  const selector = String(args.selector || 'input[type=file]');
   const S0 = sessions.get(sid || 'chat');
   const S = ctx.S || (S0 && S0.engine === 'pw' ? S0 : await sess(sid || 'chat', 'pw'));
   const page = S && S.page;
@@ -241,13 +244,25 @@ export async function uploadToPage(sid, args = {}, ctx = {}) {
     return 'attached ' + path.basename(abs) + ' (' + Math.round(fs.statSync(abs).size / 1024) + ' KB) to ' + selector + extra;
   }
   if (!page) return 'error: there is no page open to upload to';
-  const selector = String(args.selector || 'input[type=file]');
   try {
-    const K = await BK.kit(page);
-    const up = await BK.upload(K, selector, abs);
+    // The DOM route needs a CDP session. An Obscura page (and a stubbed page in a test) has none, and
+    // the raw TypeError "page.createCDPSession is not a function" said nothing about the file input. The
+    // element handle can still upload, and when nothing matches either, the answer names the selector.
+    let up;
+    let K = null;
+    try {
+      K = await BK.kit(page);
+      up = await BK.upload(K, selector, abs);
+    } catch (e) {
+      if (!/createCDPSession/.test(String((e && e.message) || ''))) throw e;
+      const el = typeof page.$ === 'function' ? await page.$(selector).catch(() => null) : null;
+      if (!el || typeof el.uploadFile !== 'function') return 'error: nothing on the page matches ' + String(selector).slice(0, 60) + ' and this page takes no CDP upload either';
+      await el.uploadFile(abs);
+      up = { ok: true, via: 'element handle' };
+    }
     if (!up.ok) return 'error: ' + up.why + '. Read the page first and give the file input selector.';
     let extra = '';
-    if (args.submit) { await BK.evaluate(K, `const el = __deep(__a[0]); if (!el) return false; const fm = el.form || el.closest('form'); if (fm) { if (fm.requestSubmit) fm.requestSubmit(); else fm.submit(); return true; } return false;`, [selector]).catch(() => false); extra = ', and the form was submitted'; }
+    if (args.submit && K) { await BK.evaluate(K, `const el = __deep(__a[0]); if (!el) return false; const fm = el.form || el.closest('form'); if (fm) { if (fm.requestSubmit) fm.requestSubmit(); else fm.submit(); return true; } return false;`, [selector]).catch(() => false); extra = ', and the form was submitted'; }
     return 'attached ' + path.basename(abs) + ' (' + Math.round(fs.statSync(abs).size / 1024) + ' KB) to ' + selector + extra;
   } catch (e) {
     return 'error: ' + String(e.message || 'upload failed').slice(0, 200);
