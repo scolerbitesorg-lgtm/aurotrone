@@ -48,11 +48,11 @@ document.getElementById('f-create').addEventListener('click', () => {
 
 // The exact instruction the 18 Dec selection runs gave the model, with the FILL placeholder made explicit:
 // the old line said "FILL n text", and a model copied "text" into the field (18 Dec 2026 real-site run).
-export const SYSTEM_PROMPT = 'Reply with exactly one action line: CLICK n or FILL n <value>. In FILL n <value>, <value> is exactly the text to type into the field: the word "text" is not part of it. Fill every required field of a form before clicking its submit button, including the field labelled Email.';
+export const SYSTEM_PROMPT = 'Reply with exactly one action line: CLICK n or FILL n <value>. In FILL n <value>, <value> is exactly the text to type into the field: do not add a type keyword to the value. Use FILL for text, select, radio and checkbox controls; use CLICK for buttons and links. Fill every required field of a form before clicking its submit button, including the field labelled Email.';
 export const WORKED_EXAMPLES = [
   'Visible: [3] link "Register". Goal: open registration. Reply: CLICK 3',
-  'Visible: [7] field "Email". Goal: enter demo@example.test. Reply: FILL 7 demo@example.test',
-  'Visible: [5] field "Full name". Goal: enter Casey Example. Reply: FILL 5 Casey Example',
+  'Visible: [7] text "Email" (type email). Goal: enter demo@example.test. Reply: FILL 7 demo@example.test',
+  'Visible: [5] text "Full name" (type text). Goal: enter Casey Example. Reply: FILL 5 Casey Example',
   'Visible: [9] button "Register". All required fields are filled. Reply: CLICK 9',
 ];
 
@@ -273,16 +273,16 @@ export function isAdRequest(raw) {
   return AD_HOSTS.some((domain) => host === domain || host.endsWith('.' + domain)) || stripVignette(raw) !== raw;
 }
 
-async function installRequestGuards(page, { blockAds, noSubmit }) {
+async function installRequestGuards(page, { blockAds, blockPosts }) {
   if (!page.setRequestInterception) {
-    if (noSubmit) throw Error('no-submit mode requires request interception');
+    if (blockPosts) throw Error('block-posts mode requires request interception');
     return null;
   }
   let blockedMain = 0;
   const onRequest = (request) => {
     if (request.isInterceptResolutionHandled()) return;
     const ad = blockAds && isAdRequest(request.url());
-    const block = ad || (noSubmit && !['GET', 'HEAD', 'OPTIONS'].includes(request.method()));
+    const block = ad || (blockPosts && request.method() === 'POST');
     if (ad && request.isNavigationRequest() && request.frame() === page.mainFrame()) blockedMain++;
     void (block ? request.abort('blockedbyclient') : request.continue()).catch(() => {});
   };
@@ -328,7 +328,7 @@ export async function runHarness(options) {
   let ads;
   try {
     const blockAds = options.blockAds !== false;
-    if (blockAds || options.noSubmit) ads = await installRequestGuards(page, { blockAds, noSubmit: options.noSubmit });
+    if (blockAds || options.blockPosts) ads = await installRequestGuards(page, { blockAds, blockPosts: options.blockPosts });
     const result = await runTurns(options, () => revision, blockAds ? ads : null);
     if (result.turns.some((turn) => turn.blockedSubmit)) result.blockedSubmit = true;
     return result;
@@ -524,7 +524,7 @@ if (import.meta.url === 'file://' + process.argv[1]) {
   }
   // Blocking is on by default. Explicit switches are accepted; the last one wins.
   const blockAds = process.argv.lastIndexOf('--block-ads') >= process.argv.lastIndexOf('--no-block-ads');
-  const run = await runHarness({ page, ask, startUrl: site.url, goal, maxTurns, blockAds, noSubmit: flag('no-submit'), noSubmitAllow: repeatArg('no-submit-allow'), log: (m) => console.log(m) });
+  const run = await runHarness({ page, ask, startUrl: site.url, goal, maxTurns, blockAds, blockPosts: flag('block-posts'), noSubmit: flag('no-submit'), noSubmitAllow: repeatArg('no-submit-allow'), log: (m) => console.log(m) });
   const summary = {
     ok: run.ok, done: run.done, confirmed: !!run.confirmed, blockedSubmit: !!run.blockedSubmit, error: run.error || null,
     finalTitle: run.final && run.final.title, finalUrl: run.final && run.final.url,

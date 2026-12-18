@@ -541,3 +541,32 @@ test('checkbox fill is idempotent and radio fill clicks the requested option', a
     else assert.equal((await driver.fill(el, 'unchecked')).ok, false);
   }
 });
+
+test('no-submit is independent of POST interception', async () => {
+  for (const [flags, expected] of [
+    [{ noSubmit: true }, ['continue POST', 'continue GET']],
+    [{ noSubmit: true, blockPosts: true }, ['abort POST', 'continue GET']],
+    [{ blockPosts: true }, ['abort POST', 'continue GET']],
+  ]) {
+    const page = new EventEmitter();
+    const resolved = [];
+    page.url = () => 'https://example.test/signup';
+    page.setRequestInterception = async () => {};
+    page.evaluate = async (_fn, current) => current ? undefined : { url: page.url(), title: 'Register', text: '', elements: [{ n: 1, role: 'button', name: 'Next' }] };
+    await runHarness({ page, ...flags, maxTurns: 1, ask: async () => {
+      for (const method of ['POST', 'GET']) page.emit('request', {
+        url: () => page.url(), method: () => method, isInterceptResolutionHandled: () => false,
+        abort: async () => { resolved.push('abort ' + method); }, continue: async () => { resolved.push('continue ' + method); },
+      });
+      return 'DONE';
+    } });
+    assert.deepEqual(resolved, expected);
+  }
+});
+
+test('the worked examples use the same text and button roles as the snapshot', () => {
+  const prompt = buildSystemPrompt({ examples: true });
+  assert.match(prompt, /Visible: \[7\] text "Email" \(type email\)/);
+  assert.match(prompt, /Visible: \[9\] button "Register"/);
+  assert.doesNotMatch(prompt, /Visible: \[\d+\] field/);
+});
