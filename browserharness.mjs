@@ -49,13 +49,24 @@ document.getElementById('f-create').addEventListener('click', () => {
 // The exact instruction the 18 Dec selection runs gave the model, with the FILL placeholder made explicit:
 // the old line said "FILL n text", and a model copied "text" into the field (18 Dec 2026 real-site run).
 export const SYSTEM_PROMPT = 'Reply with exactly one action line: CLICK n or FILL n <value>. In FILL n <value>, <value> is exactly the text to type into the field: the word "text" is not part of it. Fill every required field of a form before clicking its submit button, including the field labelled Email.';
+export const WORKED_EXAMPLES = [
+  'Visible: [3] link "Register". Goal: open registration. Reply: CLICK 3',
+  'Visible: [7] field "Email". Goal: enter demo@example.test. Reply: FILL 7 demo@example.test',
+  'Visible: [5] field "Full name". Goal: enter Casey Example. Reply: FILL 5 Casey Example',
+  'Visible: [9] button "Register". All required fields are filled. Reply: CLICK 9',
+];
+
+export function buildSystemPrompt({ system = SYSTEM_PROMPT, examples = false } = {}) {
+  return examples ? system + '\nWorked examples (use the numbers and values from the current page, not these samples):\n' + WORKED_EXAMPLES.join('\n') : system;
+}
+
 export const GOAL = 'Create a new account. Name Aarav Malik, email aarav@example.com, password Rainbow123.';
 
 // The page itself is the finish line. The mock signup answers a good form with "Account created -
 // Reference AC-4821", and a model that got there has finished the job whether or not it also said DONE.
 // Scoring the DONE word alone marked Qwen2.5-Coder-7B-Instruct as a failure on 18 Dec 2026 after it had
 // created the account in turn 2, which is a bug in this harness, not in the model.
-export const CONFIRMED = /account created|registration (?:completed|successful|success)|user registered successfully|reference\s+[A-Z]{2}-?\d{3,}/i;
+export const CONFIRMED = /(?:^|\n)\s*(?:account (?:was )?(?:successfully )?created|(?:user )?successfully registered|(?:user )?registered successfully|registration (?:completed successfully|successful|success)|reference\s+[A-Z]{2}-?\d{3,})(?=\s*(?:$|\n|[.!,:-]))/i;
 
 /** Does this page say the job is done? Title or body text, the same page the model was shown. */
 export function looksConfirmed(snap) {
@@ -110,22 +121,25 @@ export function buildPrompt(snap, goal = GOAL) {
 }
 
 /** A browser driver over the numbered elements: what actreply's applyActions calls. */
-export function driverFor(page, snap) {
+export function driverFor(page, snap, stale = () => false) {
   const byN = new Map(snap.elements.map((e) => [e.n, e]));
   const handle = (n) => page.$('[data-arow-n="' + n + '"]');
   return {
     resolve: async (n) => {
+      if (stale()) throw Error('Page navigated during the action batch');
       if (!byN.has(n)) return null;
       const el = await handle(n);
       return el || null;
     },
     click: async (el) => {
+      if (stale()) return { ok: false, why: 'Page navigated during the action batch' };
       try { await el.click(); } catch (e) { return { ok: false, why: String(e.message || e).slice(0, 160) }; }
       // A click that navigates destroys the page context; the click still happened, so the delay is best effort.
       try { await page.evaluate(() => new Promise((r) => setTimeout(r, 120))); } catch {}
       return { ok: true };
     },
     fill: async (el, value) => {
+      if (stale()) return { ok: false, why: 'Page navigated during the action batch' };
       try {
         await el.click({ clickCount: 3 }).catch(() => {});
         await el.evaluate((node) => { try { node.value = ''; } catch {} });
@@ -140,7 +154,7 @@ export function driverFor(page, snap) {
 }
 
 /** A real page navigates under the harness. Retry the read while the new document comes up. */
-const TRANSIENT = /Execution context was destroyed|detached|navigating frame|Cannot find context|Target closed|Session closed|Node is detached/i;
+const TRANSIENT = /Execution context was destroyed|detached|navigating frame|Cannot find context|Page navigated during the action batch/i;
 
 export async function snapshotRetry(page, tries = 4) {
   let lastErr;
@@ -165,36 +179,45 @@ export async function settle(page, ms = 6000) {
  * The loop. `ask(prompt)` returns the model's reply text. Every action in a reply is applied in order;
  * a reply that stops early ends the run with the failing action named. Returns a full trace.
  */
-export async function runHarness({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = () => {} }) {
+export async function runHarness(options) {
+  const { page } = options;
+  let revision = 0;
+  const recordNavigation = (frame) => { if (frame === page.mainFrame()) revision++; };
+  page.on?.('framenavigated', recordNavigation);
+  try { return await runTurns(options, () => revision); }
+  finally { page.off?.('framenavigated', recordNavigation); }
+}
+
+async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = () => {} }, revision) {
   const turns = [];
   if (startUrl) await page.goto(startUrl, { waitUntil: 'domcontentloaded' });
   for (let turn = 1; turn <= maxTurns; turn++) {
     const snap = await snapshotRetry(page);
+    const pageRevision = revision();
+    const stale = () => revision() !== pageRevision;
     // A confirmation page ends the run as a success before the model is asked anything: the job is done,
     // and asking again only invites it to wander back into the form.
     if (looksConfirmed(snap)) {
       turns.push({ turn, reply: null, actions: [], applied: [], ok: true, done: true, confirmed: true, snap: { url: snap.url, title: snap.title } });
       return { ok: true, done: true, confirmed: true, turns, final: snap };
     }
+    if (!snap.elements.length) {
+      return { ok: false, done: false, turns, error: 'no actionable elements or confirmation on the page', final: snap };
+    }
     const prompt = buildPrompt(snap, goal);
     const reply = await ask(prompt, turn);
+    if (stale()) {
+      turns.push({ turn, reply, actions: [], applied: [], navigated: true, ok: false, error: 'page changed while waiting for reply' });
+      await settle(page);
+      continue;
+    }
     const parsed = parseActionReply(reply, snap.elements);
     log('turn ' + turn + ': reply ' + JSON.stringify(String(reply).slice(0, 200)));
-    // A page with nothing to act on ends the walkthrough: the prompt itself never asks for DONE, so the
-    // harness has to notice the finish line instead of waiting for a word the model was not told to say.
-    if (!snap.elements.length) {
-      turns.push({ turn, reply, actions: [], applied: [], ok: true, done: true, snap: { url: snap.url, title: snap.title } });
-      return { ok: true, done: true, turns, final: snap };
-    }
-    if (parsed.done && !parsed.actions.length) {
-      turns.push({ turn, reply, actions: [], applied: [], ok: true, done: true, snap: { url: snap.url, title: snap.title } });
-      return { ok: true, done: true, turns, final: snap };
-    }
     if (!parsed.actions.length) {
       turns.push({ turn, reply, actions: [], applied: [], ok: false, error: 'the reply carried no CLICK or FILL action' });
       return { ok: false, done: false, turns, error: 'turn ' + turn + ': the reply carried no action', final: snap };
     }
-    const run = await applyActions(parsed.actions, driverFor(page, snap));
+    const run = await applyActions(parsed.actions, driverFor(page, snap, stale));
     // A click can start a navigation; let it land before the next read or the confirmation check.
     await settle(page);
     turns.push({
@@ -210,7 +233,7 @@ export async function runHarness({ page, ask, maxTurns = 8, startUrl, goal = GOA
       // practice.expandtesting.com/register the submit navigated to /login mid-turn and the run stopped
       // with "Execution context was destroyed" (18 Dec 2026) while the page was perfectly usable.
       const failure = describeFailure(run);
-      const navigated = after.url !== snap.url;
+      const navigated = stale() || after.url !== snap.url;
       if (navigated || TRANSIENT.test(failure)) {
         turns[turns.length - 1].navigated = true;
         log('  the page navigated mid-turn (' + snap.url + ' -> ' + after.url + '); continuing from the new page');
@@ -218,16 +241,22 @@ export async function runHarness({ page, ask, maxTurns = 8, startUrl, goal = GOA
       }
       return { ok: false, done: false, turns, error: 'turn ' + turn + ': ' + failure, final: after };
     }
-    if (parsed.done) { const after = await snapshotRetry(page); return { ok: true, done: true, turns, final: after }; }
+    if (parsed.done) {
+      const after = await snapshotRetry(page);
+      if (looksConfirmed(after)) return { ok: true, done: true, confirmed: true, turns, final: after };
+      return { ok: false, done: false, turns, error: 'model said DONE without page confirmation', final: after };
+    }
   }
   const final = await snapshotRetry(page);
-  return { ok: false, done: false, turns, error: 'the model did not reach DONE in ' + maxTurns + ' turns', final };
+  if (looksConfirmed(final)) return { ok: true, done: true, confirmed: true, turns, final };
+  return { ok: false, done: false, turns, error: 'no page confirmation in ' + maxTurns + ' turns', final };
 }
 
 /** Ask a llama-server (OpenAI-compatible) for the next reply. Temperature 0: the same page gives the same answer. */
-export function llamaAsk({ url, system = SYSTEM_PROMPT, timeoutMs = 120000 }) {
+export function llamaAsk({ url, system = SYSTEM_PROMPT, examples = false, timeoutMs = 120000 }) {
+  const promptSystem = buildSystemPrompt({ system, examples });
   return async (prompt) => {
-    const body = JSON.stringify({ messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }], max_tokens: 200, temperature: 0 });
+    const body = JSON.stringify({ messages: [{ role: 'system', content: promptSystem }, { role: 'user', content: prompt }], max_tokens: 200, temperature: 0 });
     const ac = new AbortController();
     const t = setTimeout(() => ac.abort(), timeoutMs);
     try {
@@ -282,7 +311,7 @@ if (import.meta.url === 'file://' + process.argv[1]) {
     let i = 0;
     ask = async () => (i < replies.length ? replies[i++] : 'DONE');
   } else if (modelUrl) {
-    ask = llamaAsk({ url: modelUrl, timeoutMs: modelTimeoutMs });
+    ask = llamaAsk({ url: modelUrl, timeoutMs: modelTimeoutMs, examples: flag('examples') });
   } else {
     console.error('give --replies <file> (replay) or --model-url <llama-server chat/completions url>');
     process.exit(2);

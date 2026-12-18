@@ -181,7 +181,10 @@ export async function applyActions(actions, exec) {
     const a = actions[i];
     const where = 'action ' + (i + 1) + ' of ' + actions.length + ' (' + a.op + ' ' + a.n + (a.value ? ' ' + a.value : '') + ')';
     let el;
-    try { el = await exec.resolve(a.n); } catch (e) { el = null; }
+    try { el = await exec.resolve(a.n); }
+    catch (e) {
+      return { ok: false, applied, failed: { index: i, action: a, where, error: String((e && e.message) || e).slice(0, 200) } };
+    }
     if (!el) {
       return { ok: false, applied, failed: { index: i, action: a, where, error: 'no element [' + a.n + '] on this page' } };
     }

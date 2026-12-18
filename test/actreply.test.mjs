@@ -3,8 +3,9 @@
 // all of this runs without a browser. The last test drives the real loop over a fake page.
 import { test } from 'node:test';
 import assert from 'node:assert';
+import { EventEmitter } from 'node:events';
 import { parseActionReply, applyActions, applyReply, describeActions, describeFailure, parseJsonCalls } from '../actreply.mjs';
-import { runHarness, buildPrompt, looksConfirmed } from '../browserharness.mjs';
+import { runHarness, buildPrompt, buildSystemPrompt, SYSTEM_PROMPT, looksConfirmed } from '../browserharness.mjs';
 
 // The reply Qwen2.5-7B-Instruct actually sent on the mock signup form page, 18 Dec 2026.
 const REAL_MULTI = 'FILL 4 Aarav Malik / FILL 5 aarav@example.com / FILL 6 Rainbow123 / CLICK 7 Create account';
@@ -279,4 +280,54 @@ test('a registration confirmation counts as done too', () => {
   assert.equal(looksConfirmed({ title: '', text: 'Registration completed successfully. You can now log in.' }), true);
   assert.equal(looksConfirmed({ title: 'User Registered Successfully', text: '' }), true);
   assert.equal(looksConfirmed({ title: '', text: 'Registration form' }), false);
+});
+
+test('common explicit confirmations are accepted, examples and negations are not', () => {
+  for (const text of ['Successfully registered.', 'Account Created', 'Registration successful!', 'Login\nSuccessfully registered, you can now log in.']) {
+    assert.equal(looksConfirmed({ text }), true, text);
+  }
+  for (const text of ['Account not created', 'Application Error', 'Example: Account Created', 'Registration success rate', 'Not successfully registered']) {
+    assert.equal(looksConfirmed({ text }), false, text);
+  }
+});
+
+test('an empty error page is not a confirmed signup and does not ask the model', async () => {
+  const page = { evaluate: async () => ({ title: 'Application Error', url: 'mock://error', text: '', elements: [] }) };
+  const run = await runHarness({ page, ask: async () => assert.fail('nothing can be acted on') });
+  assert.equal(run.ok, false);
+  assert.equal(run.done, false);
+});
+
+test('worked examples are opt-in and the default system prompt is unchanged', () => {
+  assert.equal(buildSystemPrompt(), SYSTEM_PROMPT);
+  const prompt = buildSystemPrompt({ examples: true });
+  assert.ok(prompt.startsWith(SYSTEM_PROMPT));
+  assert.equal(prompt.match(/Reply: (CLICK|FILL) /g).length, 4);
+});
+
+test('a same-URL navigation discards remaining stale actions and takes a fresh snapshot', async () => {
+  const page = new EventEmitter();
+  const frame = {};
+  page.mainFrame = () => frame;
+  let state = 0;
+  const lookups = [];
+  page.evaluate = async () => ({
+    url: 'mock://same', title: state === 2 ? 'Successfully registered' : 'Register', text: '',
+    elements: [{ n: 1, role: 'button', name: state ? 'Confirm' : 'Continue' }, { n: 2, role: 'button', name: 'Wrong button' }],
+  });
+  page.$ = async (selector) => {
+    lookups.push(selector);
+    return { click: async () => { if (++state === 1) page.emit('framenavigated', frame); } };
+  };
+  const run = await runHarness({ page, maxTurns: 2, ask: async (_, turn) => turn === 1 ? 'CLICK 1 / CLICK 2' : 'CLICK 1' });
+  assert.equal(run.confirmed, true, 'the final allowed turn may confirm signup');
+  assert.equal(run.turns[0].navigated, true);
+  assert.deepEqual(lookups, ['[data-arow-n="1"]', '[data-arow-n="1"]']);
+  assert.equal(page.listenerCount('framenavigated'), 0);
+});
+
+test('a bare model DONE is not confirmation', async () => {
+  const page = { evaluate: async () => ({ title: 'Register', url: 'mock://form', text: '', elements: [{ n: 1, role: 'button', name: 'Register' }] }) };
+  const run = await runHarness({ page, ask: async () => 'DONE' });
+  assert.equal(run.ok, false);
 });
