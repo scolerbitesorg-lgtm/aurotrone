@@ -257,6 +257,10 @@ if (import.meta.url === 'file://' + process.argv[1]) {
   const shot = argOf('shot', '');
   const maxTurns = Number(argOf('max-turns', '8')) || 8;
   const exec = argOf('chrome', process.env.CHROME_PATH || '/usr/bin/google-chrome');
+  // A real page carries far more text than the mock signup, and on CPU a long prompt can outlast the
+  // 120 s default: the automationexercise.com run died with "AbortError: This operation was aborted"
+  // (18 Dec 2026). --model-timeout raises the wait for one reply, in seconds.
+  const modelTimeoutMs = (Number(argOf('model-timeout', '120')) || 120) * 1000;
   const puppeteer = (await import('puppeteer-core')).default;
   const site = startUrlArg ? { url: startUrlArg, close: async () => {} } : await serveMock();
   const browser = await puppeteer.launch({ executablePath: exec, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
@@ -267,7 +271,7 @@ if (import.meta.url === 'file://' + process.argv[1]) {
     let i = 0;
     ask = async () => (i < replies.length ? replies[i++] : 'DONE');
   } else if (modelUrl) {
-    ask = llamaAsk({ url: modelUrl });
+    ask = llamaAsk({ url: modelUrl, timeoutMs: modelTimeoutMs });
   } else {
     console.error('give --replies <file> (replay) or --model-url <llama-server chat/completions url>');
     process.exit(2);
