@@ -171,22 +171,22 @@ export function parseJsonCalls(text, elements = null) {
  * Apply parsed actions in order. `exec` supplies:
  *   resolve(n)        -> the element for element number n, or null when the page has no such number
  *   click(element)    -> {ok, why?}
- *   fill(element, v)  -> {ok, why?}
- * The first action that cannot be applied stops the run: later actions are not attempted, and the
- * result names the action that failed, its element number and the reason.
+ *   fill(element, v)  -> {ok, why?, skipped?}
+ * A skipped action is recorded separately and the batch continues. Any other failure stops the batch.
  */
 export async function applyActions(actions, exec) {
   const applied = [];
+  const skipped = [];
   for (let i = 0; i < actions.length; i++) {
     const a = actions[i];
     const where = 'action ' + (i + 1) + ' of ' + actions.length + ' (' + a.op + ' ' + a.n + (a.value ? ' ' + a.value : '') + ')';
     let el;
     try { el = await exec.resolve(a.n); }
     catch (e) {
-      return { ok: false, applied, failed: { index: i, action: a, where, error: String((e && e.message) || e).slice(0, 200) } };
+      return { ok: false, applied, skipped, failed: { index: i, action: a, where, error: String((e && e.message) || e).slice(0, 200) } };
     }
     if (!el) {
-      return { ok: false, applied, failed: { index: i, action: a, where, error: 'no element [' + a.n + '] on this page' } };
+      return { ok: false, applied, skipped, failed: { index: i, action: a, where, error: 'no element [' + a.n + '] on this page' } };
     }
     let r;
     try {
@@ -195,11 +195,15 @@ export async function applyActions(actions, exec) {
       r = { ok: false, why: String((e && e.message) || e).slice(0, 200) };
     }
     if (!r || r.ok === false) {
-      return { ok: false, applied, failed: { index: i, action: a, where, error: (r && r.why) || 'the page did not accept it' } };
+      return { ok: false, applied, skipped, failed: { index: i, action: a, where, error: (r && r.why) || 'the page did not accept it' } };
+    }
+    if (r.skipped) {
+      skipped.push({ index: i, action: a, note: 'skipped ' + r.skipped + ' [' + a.n + ']' });
+      continue;
     }
     applied.push({ index: i, action: a, result: r });
   }
-  return { ok: true, applied, failed: null };
+  return { ok: true, applied, skipped, failed: null };
 }
 
 /** Parse and apply in one step, so a caller cannot apply a reply it did not parse. */

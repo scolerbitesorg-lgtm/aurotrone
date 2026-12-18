@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import { EventEmitter } from 'node:events';
 import { parseActionReply, applyActions, applyReply, describeActions, describeFailure, parseJsonCalls } from '../actreply.mjs';
-import { runHarness, buildPrompt, buildSystemPrompt, SYSTEM_PROMPT, looksConfirmed, isAdRequest, stripVignette, inspectControl, driverFor } from '../browserharness.mjs';
+import { runHarness, buildPrompt, buildSystemPrompt, SYSTEM_PROMPT, looksConfirmed, isAdRequest, stripVignette, inspectControl, driverFor, snapshotRetry } from '../browserharness.mjs';
 
 // The reply Qwen2.5-7B-Instruct actually sent on the mock signup form page, 18 Dec 2026.
 const REAL_MULTI = 'FILL 4 Aarav Malik / FILL 5 aarav@example.com / FILL 6 Rainbow123 / CLICK 7 Create account';
@@ -512,7 +512,9 @@ test('locked and unsupported controls are not clicked, cleared or typed into', a
     const oldValue = node.value;
     const el = { evaluate: async (fn, ...args) => { assert.equal(fn, inspectControl); return fn(node, ...args); },
       click: async () => assert.fail('no click'), type: async () => assert.fail('no typing') };
-    assert.deepEqual(await driver.fill(el, 'replacement'), { ok: false, why: reason });
+    const result = await driver.fill(el, 'replacement');
+    if (reason === 'disabled field') assert.deepEqual(result, { ok: true, skipped: 'disabled' });
+    else assert.deepEqual(result, { ok: false, why: reason });
     assert.equal(node.value, oldValue);
   }
 });
@@ -569,4 +571,52 @@ test('the worked examples use the same text and button roles as the snapshot', (
   assert.match(prompt, /Visible: \[7\] text "Email" \(type email\)/);
   assert.match(prompt, /Visible: \[9\] button "Register"/);
   assert.doesNotMatch(prompt, /Visible: \[\d+\] field/);
+});
+
+test('a locked fill is reported as skipped and the remaining actions in the same batch run', async () => {
+  const fields = {
+    13: fakeControl('input', { type: 'email', value: 'saved@example.test', attrs: { disabled: true } }),
+    14: fakeControl('input', { type: 'text' }),
+  };
+  const notes = [];
+  const page = {
+    evaluate: async () => ({ url: 'mock://signup', title: 'Register', text: '', elements: [{ n: 13, role: 'text' }, { n: 14, role: 'text' }] }),
+    $: async (selector) => {
+      const n = Number(/\[data-arow-n="(\d+)"\]/.exec(selector)[1]);
+      return {
+        evaluate: async (fn, ...args) => { if (n === 13) assert.equal(fn, inspectControl); return fn(fields[n], ...args); },
+        type: async (value) => { assert.equal(n, 14); fields[n].value = value; },
+      };
+    },
+  };
+  const run = await runHarness({ page, maxTurns: 1, ask: async () => 'FILL 13 wrong@example.test / FILL 14 Casey', log: (note) => notes.push(note) });
+  assert.equal(fields[13].value, 'saved@example.test');
+  assert.equal(fields[14].value, 'Casey');
+  assert.equal(run.turns[0].applied.length, 1);
+  assert.equal(run.turns[0].skipped[0].note, 'skipped disabled [13]');
+  assert.ok(notes.some((note) => note.includes('skipped disabled [13]')));
+});
+
+test('an empty mid-navigation snapshot is retried before the next model turn', async () => {
+  let state = 'landing', reads = 0;
+  const page = {
+    evaluate: async (fn) => {
+      if (fn.toString().includes('setTimeout')) return;
+      if (state === 'landing') return { url: 'mock://landing', title: 'Landing', text: '', elements: [{ n: 1, role: 'link', name: 'Open' }] };
+      if (state === 'done') return { url: 'mock://done', title: 'Account created', text: '', elements: [] };
+      const elements = ++reads < 3 ? [] : [{ n: 2, role: 'button', name: 'Register' }];
+      return { url: 'mock://register', title: 'Register', text: '', elements };
+    },
+    $: async () => ({ click: async () => { state = state === 'landing' ? 'register' : 'done'; } }),
+  };
+  const run = await runHarness({ page, maxTurns: 2, ask: async (_, turn) => 'CLICK ' + turn });
+  assert.equal(reads, 3);
+  assert.equal(run.confirmed, true);
+});
+
+test('an empty page is returned only after the snapshot retry limit', async () => {
+  let reads = 0;
+  const page = { evaluate: async () => { reads++; return { title: 'Application Error', text: '', elements: [] }; } };
+  assert.deepEqual((await snapshotRetry(page, 3)).elements, []);
+  assert.equal(reads, 3);
 });

@@ -48,7 +48,7 @@ document.getElementById('f-create').addEventListener('click', () => {
 
 // The exact instruction the 18 Dec selection runs gave the model, with the FILL placeholder made explicit:
 // the old line said "FILL n text", and a model copied "text" into the field (18 Dec 2026 real-site run).
-export const SYSTEM_PROMPT = 'Reply with exactly one action line: CLICK n or FILL n <value>. In FILL n <value>, <value> is exactly the text to type into the field: do not add a type keyword to the value. Use FILL for text, select, radio and checkbox controls; use CLICK for buttons and links. Fill every required field of a form before clicking its submit button, including the field labelled Email.';
+export const SYSTEM_PROMPT = 'Reply with exactly one action line: CLICK n or FILL n <value>. In FILL n <value>, <value> is exactly the text to type into the field: do not add a type keyword to the value. Use FILL for text, select, radio and checkbox controls; use CLICK for buttons and links. Fill every editable required field before submitting, including Email if it is present and editable. Do not fill disabled or read-only fields.';
 export const WORKED_EXAMPLES = [
   'Visible: [3] link "Register". Goal: open registration. Reply: CLICK 3',
   'Visible: [7] text "Email" (type email). Goal: enter demo@example.test. Reply: FILL 7 demo@example.test',
@@ -186,7 +186,7 @@ export function driverFor(page, snap, stale = () => false, noSubmit = false, noS
       if (stale()) return { ok: false, why: 'Page navigated during the action batch' };
       try {
         const state = await el.evaluate(inspectControl, noSubmitAllow);
-        if (state.locked) return { ok: false, why: 'disabled field' };
+        if (state.locked) return { ok: true, skipped: 'disabled' };
         if (noSubmit && state.submit) return { ok: false, why: 'blocked submit' };
         if (stale()) return { ok: false, why: 'Page navigated during the action batch' };
         if (state.kind === 'select') {
@@ -196,7 +196,7 @@ export function driverFor(page, snap, stale = () => false, noSubmit = false, noS
             const choice = options.find((item) => item.value === value) || options.find((item) => item.label.trim().toLowerCase() === value.trim().toLowerCase());
             return choice ? { value: choice.value } : {};
           }, String(value));
-          if (option.locked) return { ok: false, why: 'disabled field' };
+          if (option.locked) return { ok: true, skipped: 'disabled' };
           if (!Object.hasOwn(option, 'value')) return { ok: false, why: 'no matching enabled option' };
           if (stale()) return { ok: false, why: 'Page navigated during the action batch' };
           const selected = await el.select(option.value);
@@ -218,7 +218,7 @@ export function driverFor(page, snap, stale = () => false, noSubmit = false, noS
           node.value = '';
           return true;
         });
-        if (cleared === false) return { ok: false, why: 'disabled field' };
+        if (cleared === false) return { ok: true, skipped: 'disabled' };
         if (stale()) return { ok: false, why: 'Page navigated during the action batch' };
         await el.type(String(value), { delay: 12 });
         let got;
@@ -234,16 +234,20 @@ export function driverFor(page, snap, stale = () => false, noSubmit = false, noS
 const TRANSIENT = /Execution context was destroyed|detached|navigating frame|Cannot find context|Page navigated during the action batch/i;
 
 export async function snapshotRetry(page, tries = 4) {
-  let lastErr;
   for (let i = 0; i < tries; i++) {
-    try { return await snapshot(page); } catch (e) {
-      lastErr = e;
-      if (!TRANSIENT.test(String((e && e.message) || e))) throw e;
+    let snap;
+    try { snap = await snapshot(page); } catch (error) {
+      if (!TRANSIENT.test(String(error?.message || error)) || i + 1 === tries) throw error;
       await new Promise((r) => setTimeout(r, 400 + i * 500));
       try { await page.waitForFunction(() => document.readyState !== 'loading', { timeout: 6000 }); } catch {}
+      continue;
     }
+    if (snap.elements.length || looksConfirmed(snap) || i + 1 === tries) return snap;
+    // Navigation may finish before the controls appear. A blank initial read isn't a terminal state.
+    if (i === 0) await settle(page, 900);
+    await new Promise((r) => setTimeout(r, 100 * (i + 1)));
   }
-  throw lastErr;
+  throw Error('snapshotRetry requires at least one attempt');
 }
 
 /** Let a click's navigation finish before the page is read again. Best effort, never fatal. */
@@ -411,10 +415,11 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
     // A click can start a navigation; let it land before the next read or the confirmation check.
     await settle(page);
     turns.push({
-      turn, reply, actions: parsed.actions, applied: run.applied,
+      turn, reply, actions: parsed.actions, applied: run.applied, skipped: run.skipped,
       ok: run.ok, error: run.ok ? null : describeFailure(run), failed: run.failed || null,
       multi: parsed.actions.length > 1,
     });
+    for (const skip of run.skipped) log('  ' + skip.note);
     log('  applied ' + run.applied.length + '/' + parsed.actions.length + (run.ok ? '' : ' - ' + describeFailure(run)));
     if (noSubmit && run.failed?.error === 'blocked submit') {
       turns[turns.length - 1].blockedSubmit = true;
@@ -528,7 +533,7 @@ if (import.meta.url === 'file://' + process.argv[1]) {
   const summary = {
     ok: run.ok, done: run.done, confirmed: !!run.confirmed, blockedSubmit: !!run.blockedSubmit, error: run.error || null,
     finalTitle: run.final && run.final.title, finalUrl: run.final && run.final.url,
-    turns: run.turns.map((t) => ({ turn: t.turn, actions: t.actions.length, applied: t.applied.length, ok: t.ok, error: t.error || null, blockedSubmit: !!t.blockedSubmit, plan: describeActions(t.actions) })),
+    turns: run.turns.map((t) => ({ turn: t.turn, actions: t.actions.length, applied: t.applied.length, skipped: (t.skipped || []).map(({ note }) => note), ok: t.ok, error: t.error || null, blockedSubmit: !!t.blockedSubmit, plan: describeActions(t.actions) })),
   };
   console.log(JSON.stringify(summary, null, 2));
   if (out) fs.writeFileSync(out, JSON.stringify({ ...summary, trace: run.turns }, null, 2));
