@@ -133,8 +133,26 @@ export function buildPrompt(snap, goal = GOAL) {
   return lines.join('\n');
 }
 
+// Runs on the live element, not the label the model wrote or the possibly stale prompt metadata.
+export function classifyInteraction(node) {
+  const control = node.closest('button,input,[role="button"]');
+  const tag = control?.tagName.toLowerCase();
+  const type = control?.type;
+  const nativeSubmit = (tag === 'input' && ['submit', 'image'].includes(type))
+    || (tag === 'button' && type === 'submit' && (control.form || control.getAttribute('type')?.toLowerCase() === 'submit'));
+  const buttonLike = tag === 'button' || control?.getAttribute('role') === 'button' || (tag === 'input' && type === 'button');
+  const labelledBy = buttonLike ? control.getAttribute('aria-labelledby')?.trim().split(/\s+/)
+    .map((id) => control.ownerDocument.getElementById(id)?.textContent || '').join(' ') : '';
+  const labelParts = buttonLike ? [control.innerText, control.value, control.getAttribute('aria-label'), labelledBy, control.getAttribute('title')] : [];
+  const submitLabel = /^(?:register|create (?:an? |your )?account|sign[\s-]*up|submit)\b/i;
+  if (nativeSubmit || labelParts.some((value) => submitLabel.test(String(value || '').trim().replace(/\s+/g, ' ')))) return 'submit';
+  const fieldTag = node.tagName.toLowerCase();
+  if (['textarea', 'select'].includes(fieldTag) || (fieldTag === 'input' && ['text', 'password', 'email', 'url', 'tel', 'search', 'number'].includes(node.type))) return 'field';
+  return 'other';
+}
+
 /** A browser driver over the numbered elements: what actreply's applyActions calls. */
-export function driverFor(page, snap, stale = () => false) {
+export function driverFor(page, snap, stale = () => false, noSubmit = false) {
   const byN = new Map(snap.elements.map((e) => [e.n, e]));
   const handle = (n) => page.$('[data-arow-n="' + n + '"]');
   return {
@@ -146,7 +164,11 @@ export function driverFor(page, snap, stale = () => false) {
     },
     click: async (el) => {
       if (stale()) return { ok: false, why: 'Page navigated during the action batch' };
-      try { await el.click(); } catch (e) { return { ok: false, why: String(e.message || e).slice(0, 160) }; }
+      try {
+        if (noSubmit && await el.evaluate(classifyInteraction) === 'submit') return { ok: false, why: 'blocked submit' };
+        if (stale()) return { ok: false, why: 'Page navigated during the action batch' };
+        await el.click();
+      } catch (e) { return { ok: false, why: String(e.message || e).slice(0, 160) }; }
       // A click that navigates destroys the page context; the click still happened, so the delay is best effort.
       try { await page.evaluate(() => new Promise((r) => setTimeout(r, 120))); } catch {}
       return { ok: true };
@@ -154,7 +176,12 @@ export function driverFor(page, snap, stale = () => false) {
     fill: async (el, value) => {
       if (stale()) return { ok: false, why: 'Page navigated during the action batch' };
       try {
-        await el.click({ clickCount: 3 }).catch(() => {});
+        if (noSubmit) {
+          const kind = await el.evaluate(classifyInteraction);
+          if (kind === 'submit') return { ok: false, why: 'blocked submit' };
+          if (kind !== 'field') return { ok: false, why: 'cannot fill a non-field in no-submit mode' };
+          if (stale()) return { ok: false, why: 'Page navigated during the action batch' };
+        } else await el.click({ clickCount: 3 }).catch(() => {});
         await el.evaluate((node) => { try { node.value = ''; } catch {} });
         await el.type(String(value), { delay: 12 });
         let got;
@@ -209,13 +236,17 @@ export function isAdRequest(raw) {
   return AD_HOSTS.some((domain) => host === domain || host.endsWith('.' + domain)) || stripVignette(raw) !== raw;
 }
 
-async function installAdBlocking(page) {
-  if (!page.setRequestInterception) return null;
+async function installRequestGuards(page, { blockAds, noSubmit }) {
+  if (!page.setRequestInterception) {
+    if (noSubmit) throw Error('no-submit mode requires request interception');
+    return null;
+  }
   let blockedMain = 0;
   const onRequest = (request) => {
     if (request.isInterceptResolutionHandled()) return;
-    const block = isAdRequest(request.url());
-    if (block && request.isNavigationRequest() && request.frame() === page.mainFrame()) blockedMain++;
+    const ad = blockAds && isAdRequest(request.url());
+    const block = ad || (noSubmit && !['GET', 'HEAD', 'OPTIONS'].includes(request.method()));
+    if (ad && request.isNavigationRequest() && request.frame() === page.mainFrame()) blockedMain++;
     void (block ? request.abort('blockedbyclient') : request.continue()).catch(() => {});
   };
   page.on('request', onRequest);
@@ -259,15 +290,16 @@ export async function runHarness(options) {
   page.on?.('framenavigated', recordNavigation);
   let ads;
   try {
-    if (options.blockAds !== false) ads = await installAdBlocking(page);
-    return await runTurns(options, () => revision, ads);
+    const blockAds = options.blockAds !== false;
+    if (blockAds || options.noSubmit) ads = await installRequestGuards(page, { blockAds, noSubmit: options.noSubmit });
+    return await runTurns(options, () => revision, blockAds ? ads : null);
   } finally {
     page.off?.('framenavigated', recordNavigation);
     await ads?.cleanup().catch(() => {});
   }
 }
 
-async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = () => {} }, revision, ads) {
+async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = () => {}, noSubmit = false }, revision, ads) {
   const turns = [];
   const attempts = new Map();
   const read = async () => {
@@ -335,7 +367,7 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
       turns.push({ turn, reply, actions: parsed.actions, applied: [], ok: false, loop: true, error });
       return { ok: false, done: false, turns, error, final: snap };
     }
-    const run = await applyActions(parsed.actions, driverFor(page, snap, stale));
+    const run = await applyActions(parsed.actions, driverFor(page, snap, stale, noSubmit));
     // A click can start a navigation; let it land before the next read or the confirmation check.
     await settle(page);
     turns.push({
@@ -344,6 +376,10 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
       multi: parsed.actions.length > 1,
     });
     log('  applied ' + run.applied.length + '/' + parsed.actions.length + (run.ok ? '' : ' - ' + describeFailure(run)));
+    if (noSubmit && run.failed?.error === 'blocked submit') {
+      turns[turns.length - 1].blockedSubmit = true;
+      return { ok: false, done: false, blockedSubmit: true, turns, error: 'blocked submit', final: await read() };
+    }
     if (ads && ads.blockedMain() !== blocked) {
       if (!await restoreAfterAd(snap)) {
         return { ok: false, done: false, turns, error: 'blocked an ad redirect, but could not restore the page', final: snap };
@@ -446,11 +482,11 @@ if (import.meta.url === 'file://' + process.argv[1]) {
   }
   // Blocking is on by default. Explicit switches are accepted; the last one wins.
   const blockAds = process.argv.lastIndexOf('--block-ads') >= process.argv.lastIndexOf('--no-block-ads');
-  const run = await runHarness({ page, ask, startUrl: site.url, goal, maxTurns, blockAds, log: (m) => console.log(m) });
+  const run = await runHarness({ page, ask, startUrl: site.url, goal, maxTurns, blockAds, noSubmit: flag('no-submit'), log: (m) => console.log(m) });
   const summary = {
-    ok: run.ok, done: run.done, confirmed: !!run.confirmed, error: run.error || null,
+    ok: run.ok, done: run.done, confirmed: !!run.confirmed, blockedSubmit: !!run.blockedSubmit, error: run.error || null,
     finalTitle: run.final && run.final.title, finalUrl: run.final && run.final.url,
-    turns: run.turns.map((t) => ({ turn: t.turn, actions: t.actions.length, applied: t.applied.length, ok: t.ok, error: t.error || null, plan: describeActions(t.actions) })),
+    turns: run.turns.map((t) => ({ turn: t.turn, actions: t.actions.length, applied: t.applied.length, ok: t.ok, error: t.error || null, blockedSubmit: !!t.blockedSubmit, plan: describeActions(t.actions) })),
   };
   console.log(JSON.stringify(summary, null, 2));
   if (out) fs.writeFileSync(out, JSON.stringify({ ...summary, trace: run.turns }, null, 2));

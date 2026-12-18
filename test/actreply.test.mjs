@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import { EventEmitter } from 'node:events';
 import { parseActionReply, applyActions, applyReply, describeActions, describeFailure, parseJsonCalls } from '../actreply.mjs';
-import { runHarness, buildPrompt, buildSystemPrompt, SYSTEM_PROMPT, looksConfirmed, isAdRequest, stripVignette } from '../browserharness.mjs';
+import { runHarness, buildPrompt, buildSystemPrompt, SYSTEM_PROMPT, looksConfirmed, isAdRequest, stripVignette, classifyInteraction } from '../browserharness.mjs';
 
 // The reply Qwen2.5-7B-Instruct actually sent on the mock signup form page, 18 Dec 2026.
 const REAL_MULTI = 'FILL 4 Aarav Malik / FILL 5 aarav@example.com / FILL 6 Rainbow123 / CLICK 7 Create account';
@@ -438,4 +438,57 @@ test('ad blocking can be disabled', async () => {
   const run = await runHarness({ page, startUrl: signup, blockAds: false, maxTurns: 1, ask: async () => 'CLICK 2' });
   assert.equal(run.confirmed, true);
   assert.deepEqual(interception, []);
+});
+
+function fakeControl(tag, { type = '', text = '', value = '', attrs = {}, form = null } = {}) {
+  const node = { tagName: tag.toUpperCase(), type, innerText: text, value, form, getAttribute: (key) => attrs[key] ?? null };
+  node.closest = () => ['button', 'input'].includes(tag) || attrs.role === 'button' ? node : null;
+  return node;
+}
+
+test('submit controls are identified by native behavior or a button label, not by nearby signup links', () => {
+  assert.equal(classifyInteraction(fakeControl('input', { type: 'submit' })), 'submit');
+  assert.equal(classifyInteraction(fakeControl('button', { type: 'submit', form: {}, text: 'Continue' })), 'submit');
+  assert.equal(classifyInteraction(fakeControl('button', { type: 'button', text: '  Create\n Account ' })), 'submit');
+  assert.equal(classifyInteraction(fakeControl('div', { attrs: { role: 'button', 'aria-label': 'Sign up now' } })), 'submit');
+  assert.equal(classifyInteraction(fakeControl('a', { text: 'Register' })), 'other');
+  assert.equal(classifyInteraction(fakeControl('input', { type: 'email', value: 'register' })), 'field');
+});
+
+function submitGuardPage() {
+  const fields = [fakeControl('input', { type: 'email' }), fakeControl('button', { type: 'button', text: 'Register' }), fakeControl('button', { type: 'button', text: 'Next' })];
+  const clicked = [], fills = [];
+  const page = new EventEmitter();
+  page.setRequestInterception = async () => {};
+  page.evaluate = async () => ({ url: 'mock://signup', title: 'Register', text: '', elements: fields.map((node, i) => ({ n: i + 1, role: i ? 'button' : 'field', name: node.innerText, value: node.value })) });
+  page.$ = async (sel) => {
+    const node = fields[Number(/\[data-arow-n="(\d+)"\]/.exec(sel)[1]) - 1];
+    return {
+      click: async () => { clicked.push(node.innerText); },
+      evaluate: async (fn) => fn(node),
+      type: async (value) => { fills.push(value); node.value = value; },
+    };
+  };
+  return { page, clicked, fills };
+}
+
+test('no-submit fills the form then records and stops at the blocked submit, leaving later actions untouched', async () => {
+  const { page, clicked, fills } = submitGuardPage();
+  const run = await runHarness({ page, blockAds: false, noSubmit: true, ask: async () => 'FILL 1 casey@example.test / CLICK 2 / CLICK 3' });
+  assert.equal(run.blockedSubmit, true);
+  assert.equal(run.ok, false);
+  assert.equal(run.error, 'blocked submit');
+  assert.equal(run.turns[0].blockedSubmit, true);
+  assert.equal(run.turns[0].applied.length, 1);
+  assert.equal(run.turns[0].failed.action.n, 2);
+  assert.deepEqual(fills, ['casey@example.test']);
+  assert.deepEqual(clicked, []);
+});
+
+test('a malformed FILL directed at a submit button does not click it in no-submit mode', async () => {
+  const { page, clicked, fills } = submitGuardPage();
+  const run = await runHarness({ page, blockAds: false, noSubmit: true, ask: async () => 'FILL 2 example' });
+  assert.equal(run.blockedSubmit, true);
+  assert.deepEqual(clicked, []);
+  assert.deepEqual(fills, []);
 });
