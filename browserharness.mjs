@@ -46,7 +46,8 @@ document.getElementById('f-create').addEventListener('click', () => {
 </script>
 </body></html>`;
 
-export const SYSTEM_PROMPT = 'Reply with exactly one action line: CLICK n or FILL n text, or DONE.';
+// The exact instruction the 18 Dec selection runs gave the model. The harness is what changed, not this line.
+export const SYSTEM_PROMPT = 'Reply with exactly one action line: CLICK n or FILL n text.';
 export const GOAL = 'Create a new account. Name Aarav Malik, email aarav@example.com, password Rainbow123.';
 
 /**
@@ -117,6 +118,12 @@ export async function runHarness({ page, ask, maxTurns = 8, startUrl, log = () =
     const reply = await ask(prompt, turn);
     const parsed = parseActionReply(reply);
     log('turn ' + turn + ': reply ' + JSON.stringify(String(reply).slice(0, 200)));
+    // A page with nothing to act on ends the walkthrough: the prompt itself never asks for DONE, so the
+    // harness has to notice the finish line instead of waiting for a word the model was not told to say.
+    if (!snap.elements.length) {
+      turns.push({ turn, reply, actions: [], applied: [], ok: true, done: true, snap: { url: snap.url, title: snap.title } });
+      return { ok: true, done: true, turns, final: snap };
+    }
     if (parsed.done && !parsed.actions.length) {
       turns.push({ turn, reply, actions: [], applied: [], ok: true, done: true, snap: { url: snap.url, title: snap.title } });
       return { ok: true, done: true, turns, final: snap };

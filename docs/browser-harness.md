@@ -14,7 +14,6 @@ action. The model answers with action lines:
     FILL 5 aarav@example.com
     FILL 6 Rainbow123
     CLICK 7
-    DONE
 
 A reply may carry one line or several. `actreply.mjs` reads every `CLICK`/`FILL` in the order written and
 `applyActions` applies them one after another. Numbers may be bracketed (`CLICK [1]`), lines may be
@@ -26,6 +25,11 @@ mapped. A harness that reads only the first line throws away three correct actio
 repair the run. This one does not.
 
 ## Stopping
+
+A walkthrough ends when the page has nothing left to act on, or when the model says `DONE`. The prompt
+never asks for `DONE`: the harness notices the finish line rather than waiting for a word the model was
+not told to say.
+
 
 The first action that cannot be applied stops the run. Nothing after it is attempted, and the result says
 which action failed, its element number and the reason:
