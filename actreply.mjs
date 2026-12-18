@@ -108,7 +108,7 @@ export function resolveByLabel(label, elements) {
   if (!elements || !elements.length) return null;
   const want = norm(label);
   if (!want) return null;
-  const fields = elements.filter((e) => e.role === 'field');
+  const fields = elements.filter((e) => ['field', 'text', 'select', 'radio', 'checkbox'].includes(e.role));
   const pool = fields.length ? [...fields, ...elements] : elements;
   for (const e of pool) {
     const n = norm(e.name);

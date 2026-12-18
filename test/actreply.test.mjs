@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import { EventEmitter } from 'node:events';
 import { parseActionReply, applyActions, applyReply, describeActions, describeFailure, parseJsonCalls } from '../actreply.mjs';
-import { runHarness, buildPrompt, buildSystemPrompt, SYSTEM_PROMPT, looksConfirmed, isAdRequest, stripVignette, classifyInteraction } from '../browserharness.mjs';
+import { runHarness, buildPrompt, buildSystemPrompt, SYSTEM_PROMPT, looksConfirmed, isAdRequest, stripVignette, inspectControl, driverFor } from '../browserharness.mjs';
 
 // The reply Qwen2.5-7B-Instruct actually sent on the mock signup form page, 18 Dec 2026.
 const REAL_MULTI = 'FILL 4 Aarav Malik / FILL 5 aarav@example.com / FILL 6 Rainbow123 / CLICK 7 Create account';
@@ -111,7 +111,7 @@ test('the loop applies a whole multi-action turn over a page it reads itself', a
       const n = Number(/\[data-arow-n="(\d+)"\]/.exec(sel)[1]);
       return {
         click: async () => { if (n === 1) state = 'form'; if (n === 7 && Object.keys(values).length === 3) state = 'done'; },
-        evaluate: async () => String(values[n] ?? ''),
+        evaluate: async (fn) => fn === inspectControl ? { kind: 'text' } : String(values[n] ?? ''),
         type: async (v) => { values[n] = v; },
       };
     },
@@ -165,7 +165,7 @@ test('a confirmation page is success even when the model never says DONE', async
       const n = Number(/\[data-arow-n="(\d+)"\]/.exec(sel)[1]);
       return {
         click: async () => { if (n === 1) state = 'form'; if (n === 7 && Object.keys(values).length === 3) state = 'done'; },
-        evaluate: async () => String(values[n] ?? ''),
+        evaluate: async (fn) => fn === inspectControl ? { kind: 'text' } : String(values[n] ?? ''),
         type: async (v) => { values[n] = v; },
       };
     },
@@ -256,7 +256,8 @@ test('a page that navigates mid-turn does not end the run', async () => {
       const n = Number(/\[data-arow-n="(\d+)"\]/.exec(sel)[1]);
       return {
         click: async () => { if (n === 3 && state === 'login') state = 'done'; },
-        evaluate: async () => {
+        evaluate: async (fn) => {
+          if (fn === inspectControl) return { kind: 'text' };
           if (n === 6 && state === 'form') { state = 'login'; throw new Error('Execution context was destroyed, most likely because of a navigation.'); }
           return String(values[n] ?? '');
         },
@@ -349,7 +350,7 @@ function formForLoopTests() {
     })) }),
     $: async (selector) => {
       const n = Number(/\[data-arow-n="(\d+)"\]/.exec(selector)[1]);
-      return { click: async () => {}, evaluate: async () => fields[n], type: async (v) => { fields[n] = v; fills.push([n, v]); } };
+      return { click: async () => {}, evaluate: async (fn) => fn === inspectControl ? { kind: 'text' } : fields[n], type: async (v) => { fields[n] = v; fills.push([n, v]); } };
     },
   };
   return { page, fills };
@@ -441,18 +442,22 @@ test('ad blocking can be disabled', async () => {
 });
 
 function fakeControl(tag, { type = '', text = '', value = '', attrs = {}, form = null } = {}) {
-  const node = { tagName: tag.toUpperCase(), type, innerText: text, value, form, getAttribute: (key) => attrs[key] ?? null };
+  const node = { tagName: tag.toUpperCase(), type, innerText: text, value, form, getAttribute: (key) => attrs[key] ?? null, matches: (selector) => selector === ':disabled' && Boolean(attrs.disabled) };
   node.closest = () => ['button', 'input'].includes(tag) || attrs.role === 'button' ? node : null;
   return node;
 }
 
-test('submit controls are identified by native behavior or a button label, not by nearby signup links', () => {
-  assert.equal(classifyInteraction(fakeControl('input', { type: 'submit' })), 'submit');
-  assert.equal(classifyInteraction(fakeControl('button', { type: 'submit', form: {}, text: 'Continue' })), 'submit');
-  assert.equal(classifyInteraction(fakeControl('button', { type: 'button', text: '  Create\n Account ' })), 'submit');
-  assert.equal(classifyInteraction(fakeControl('div', { attrs: { role: 'button', 'aria-label': 'Sign up now' } })), 'submit');
-  assert.equal(classifyInteraction(fakeControl('a', { text: 'Register' })), 'other');
-  assert.equal(classifyInteraction(fakeControl('input', { type: 'email', value: 'register' })), 'field');
+test('the guard allows intermediate signup navigation but blocks a final control even when allow-listed', () => {
+  assert.equal(inspectControl(fakeControl('input', { type: 'submit' })).submit, true);
+  assert.equal(inspectControl(fakeControl('button', { type: 'submit', form: {}, text: 'Continue' })).submit, true);
+  assert.equal(inspectControl(fakeControl('button', { type: 'button', text: '  Create\n Account ' })).submit, true);
+  assert.equal(inspectControl(fakeControl('div', { attrs: { role: 'button', 'aria-label': 'Sign up now' } })).submit, false);
+  assert.equal(inspectControl(fakeControl('a', { text: 'Register' })).submit, false);
+  assert.equal(inspectControl(fakeControl('input', { type: 'email', value: 'register' })).kind, 'text');
+  const next = fakeControl('button', { type: 'submit', form: {}, text: 'Signup' });
+  assert.equal(inspectControl(next, ['Sign']).submit, true, 'only exact labels match');
+  assert.equal(inspectControl(next, [' signup ']).submit, false);
+  assert.equal(inspectControl(fakeControl('button', { type: 'button', text: 'Confirm order' }), ['Confirm order']).submit, true);
 });
 
 function submitGuardPage() {
@@ -465,30 +470,74 @@ function submitGuardPage() {
     const node = fields[Number(/\[data-arow-n="(\d+)"\]/.exec(sel)[1]) - 1];
     return {
       click: async () => { clicked.push(node.innerText); },
-      evaluate: async (fn) => fn(node),
+      evaluate: async (fn, ...args) => fn(node, ...args),
       type: async (value) => { fills.push(value); node.value = value; },
     };
   };
   return { page, clicked, fills };
 }
 
-test('no-submit fills the form then records and stops at the blocked submit, leaving later actions untouched', async () => {
+test('no-submit records the blocked action, then allows missing fields to be filled next turn', async () => {
   const { page, clicked, fills } = submitGuardPage();
-  const run = await runHarness({ page, blockAds: false, noSubmit: true, ask: async () => 'FILL 1 casey@example.test / CLICK 2 / CLICK 3' });
+  const run = await runHarness({ page, blockAds: false, noSubmit: true, maxTurns: 2, ask: async (prompt, turn) => {
+    if (turn === 1) return 'FILL 1 casey@example.test / CLICK 2 / CLICK 3';
+    assert.match(prompt, /previous submit click was blocked/);
+    return 'FILL 1 second@example.test';
+  } });
   assert.equal(run.blockedSubmit, true);
   assert.equal(run.ok, false);
-  assert.equal(run.error, 'blocked submit');
   assert.equal(run.turns[0].blockedSubmit, true);
   assert.equal(run.turns[0].applied.length, 1);
   assert.equal(run.turns[0].failed.action.n, 2);
-  assert.deepEqual(fills, ['casey@example.test']);
+  assert.equal(run.turns[1].applied.length, 1);
+  assert.deepEqual(fills, ['casey@example.test', 'second@example.test']);
   assert.deepEqual(clicked, []);
 });
 
 test('a malformed FILL directed at a submit button does not click it in no-submit mode', async () => {
   const { page, clicked, fills } = submitGuardPage();
-  const run = await runHarness({ page, blockAds: false, noSubmit: true, ask: async () => 'FILL 2 example' });
+  const run = await runHarness({ page, blockAds: false, noSubmit: true, maxTurns: 1, ask: async () => 'FILL 2 example' });
   assert.equal(run.blockedSubmit, true);
   assert.deepEqual(clicked, []);
   assert.deepEqual(fills, []);
+});
+
+test('locked and unsupported controls are not clicked, cleared or typed into', async () => {
+  const driver = driverFor({}, { elements: [] });
+  for (const [node, reason] of [
+    [fakeControl('input', { type: 'email', value: 'prefilled@example.test', attrs: { disabled: true } }), 'disabled field'],
+    [Object.assign(fakeControl('input', { type: 'email', value: 'readonly@example.test' }), { readOnly: true }), 'disabled field'],
+    [fakeControl('input', { type: 'file', value: 'unchanged' }), 'not a text field'],
+  ]) {
+    const oldValue = node.value;
+    const el = { evaluate: async (fn, ...args) => { assert.equal(fn, inspectControl); return fn(node, ...args); },
+      click: async () => assert.fail('no click'), type: async () => assert.fail('no typing') };
+    assert.deepEqual(await driver.fill(el, 'replacement'), { ok: false, why: reason });
+    assert.equal(node.value, oldValue);
+  }
+});
+
+test('select resolves exact value or enabled option label without typing', async () => {
+  const driver = driverFor({}, { elements: [] });
+  const option = (value, label, disabled = false) => ({ value, label, matches: () => disabled });
+  const node = Object.assign(fakeControl('select'), { options: [option('a', 'Available'), option('b', 'Disabled', true)] });
+  const selected = [];
+  const el = { evaluate: async (fn, ...args) => fn(node, ...args), select: async (v) => { selected.push(v); return [v]; } };
+  assert.equal((await driver.fill(el, 'available')).ok, true);
+  assert.deepEqual(await driver.fill(el, 'b'), { ok: false, why: 'no matching enabled option' });
+  assert.deepEqual(selected, ['a']);
+});
+
+test('checkbox fill is idempotent and radio fill clicks the requested option', async () => {
+  const driver = driverFor({}, { elements: [] });
+  for (const type of ['checkbox', 'radio']) {
+    const node = Object.assign(fakeControl('input', { type }), { checked: false });
+    let clicks = 0;
+    const el = { evaluate: async (fn, ...args) => fn(node, ...args), click: async () => { node.checked = !node.checked; clicks++; } };
+    assert.equal((await driver.fill(el, 'checked')).ok, true);
+    assert.equal((await driver.fill(el, 'checked')).ok, true);
+    assert.equal(clicks, 1);
+    if (type === 'checkbox') assert.equal((await driver.fill(el, 'unchecked')).ok, true);
+    else assert.equal((await driver.fill(el, 'unchecked')).ok, false);
+  }
 });

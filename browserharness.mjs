@@ -106,14 +106,17 @@ export async function snapshot(page) {
       const n = i + 1;
       e.setAttribute('data-arow-n', String(n));
       const tag = e.tagName.toLowerCase();
-      const role = tag === 'a' ? 'link' : (tag === 'input' || tag === 'textarea' || tag === 'select') ? (e.type === 'submit' || e.type === 'button' ? 'button' : 'field') : 'button';
+      const kind = tag === 'select' ? 'select' : tag === 'textarea' ? 'text' : tag === 'input' && ['checkbox', 'radio'].includes(e.type) ? e.type
+        : tag === 'input' && ['text', 'password', 'email', 'url', 'tel', 'search', 'number'].includes(e.type) ? 'text'
+        : tag === 'input' && !['button', 'submit', 'reset', 'image'].includes(e.type) ? 'control' : 'button';
+      const role = tag === 'a' ? 'link' : kind;
       const label = labelOf(e).slice(0, 80);
       const placeholder = clean(e.getAttribute('placeholder')).slice(0, 100);
       const inputType = tag === 'input' ? e.type : '';
       const name = (label || clean(e.innerText) || (role === 'button' ? clean(e.value) : '') || clean(e.name) || clean(e.id) || placeholder).slice(0, 80);
       // A filled value must not replace the element's label, and a password is never echoed as a value.
       const value = inputType === 'password' && e.value ? '[filled]' : (e.value || '');
-      out.push({ n, role, name, label, placeholder, inputType, value, section: sectionOf(e) });
+      out.push({ n, role, name, label, placeholder, inputType, value, section: sectionOf(e), disabled: e.matches(':disabled'), readOnly: !!e.readOnly });
     });
     return { url: location.href, title: document.title, text: (document.body.innerText || '').replace(/\n{2,}/g, '\n').trim().slice(0, 1200), elements: out };
   });
@@ -125,7 +128,7 @@ export function buildPrompt(snap, goal = GOAL) {
   let section = null;
   for (const e of snap.elements) {
     if (e.section && e.section !== section) { lines.push('--- section: ' + e.section + ' ---'); section = e.section; }
-    const details = [e.placeholder && 'placeholder ' + JSON.stringify(e.placeholder), e.inputType && 'type ' + e.inputType].filter(Boolean);
+    const details = [e.placeholder && 'placeholder ' + JSON.stringify(e.placeholder), e.inputType && 'type ' + e.inputType, e.disabled && 'disabled', e.readOnly && 'read-only'].filter(Boolean);
     lines.push('[' + e.n + '] ' + e.role + ' ' + JSON.stringify(e.label || e.name || '')
       + (details.length ? ' (' + details.join(', ') + ')' : '')
       + (e.value ? ' = ' + JSON.stringify(e.value) : ''));
@@ -133,8 +136,8 @@ export function buildPrompt(snap, goal = GOAL) {
   return lines.join('\n');
 }
 
-// Runs on the live element, not the label the model wrote or the possibly stale prompt metadata.
-export function classifyInteraction(node) {
+// Runs on the live element, not the label in the model reply or an earlier snapshot.
+export function inspectControl(node, allow = []) {
   const control = node.closest('button,input,[role="button"]');
   const tag = control?.tagName.toLowerCase();
   const type = control?.type;
@@ -143,16 +146,22 @@ export function classifyInteraction(node) {
   const buttonLike = tag === 'button' || control?.getAttribute('role') === 'button' || (tag === 'input' && type === 'button');
   const labelledBy = buttonLike ? control.getAttribute('aria-labelledby')?.trim().split(/\s+/)
     .map((id) => control.ownerDocument.getElementById(id)?.textContent || '').join(' ') : '';
-  const labelParts = buttonLike ? [control.innerText, control.value, control.getAttribute('aria-label'), labelledBy, control.getAttribute('title')] : [];
-  const submitLabel = /^(?:register|create (?:an? |your )?account|sign[\s-]*up|submit)\b/i;
-  if (nativeSubmit || labelParts.some((value) => submitLabel.test(String(value || '').trim().replace(/\s+/g, ' ')))) return 'submit';
+  const normalize = (value) => String(value || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const labels = (buttonLike || nativeSubmit ? [control.innerText, control.value, control.getAttribute('aria-label'), labelledBy, control.getAttribute('title')] : []).map(normalize);
+  const finalLabel = /^(?:register|create (?:an? |your )?account|place (?:an? |your )?order|confirm|submit)\b/i;
+  const allowed = allow.map(normalize).some((label) => label && labels.includes(label));
+  const submit = labels.some((label) => finalLabel.test(label)) || (!!nativeSubmit && !allowed);
   const fieldTag = node.tagName.toLowerCase();
-  if (['textarea', 'select'].includes(fieldTag) || (fieldTag === 'input' && ['text', 'password', 'email', 'url', 'tel', 'search', 'number'].includes(node.type))) return 'field';
-  return 'other';
+  const kind = fieldTag === 'select' ? 'select' : fieldTag === 'input' && ['checkbox', 'radio'].includes(node.type) ? node.type
+    : fieldTag === 'textarea' || (fieldTag === 'input' && ['text', 'password', 'email', 'url', 'tel', 'search', 'number'].includes(node.type)) ? 'text' : 'other';
+  return {
+    kind, submit, checked: !!node.checked,
+    locked: !!(node.matches(':disabled') || node.readOnly || node.getAttribute('aria-disabled') === 'true' || node.getAttribute('aria-readonly') === 'true'),
+  };
 }
 
 /** A browser driver over the numbered elements: what actreply's applyActions calls. */
-export function driverFor(page, snap, stale = () => false, noSubmit = false) {
+export function driverFor(page, snap, stale = () => false, noSubmit = false, noSubmitAllow = []) {
   const byN = new Map(snap.elements.map((e) => [e.n, e]));
   const handle = (n) => page.$('[data-arow-n="' + n + '"]');
   return {
@@ -165,7 +174,7 @@ export function driverFor(page, snap, stale = () => false, noSubmit = false) {
     click: async (el) => {
       if (stale()) return { ok: false, why: 'Page navigated during the action batch' };
       try {
-        if (noSubmit && await el.evaluate(classifyInteraction) === 'submit') return { ok: false, why: 'blocked submit' };
+        if (noSubmit && (await el.evaluate(inspectControl, noSubmitAllow)).submit) return { ok: false, why: 'blocked submit' };
         if (stale()) return { ok: false, why: 'Page navigated during the action batch' };
         await el.click();
       } catch (e) { return { ok: false, why: String(e.message || e).slice(0, 160) }; }
@@ -176,13 +185,41 @@ export function driverFor(page, snap, stale = () => false, noSubmit = false) {
     fill: async (el, value) => {
       if (stale()) return { ok: false, why: 'Page navigated during the action batch' };
       try {
-        if (noSubmit) {
-          const kind = await el.evaluate(classifyInteraction);
-          if (kind === 'submit') return { ok: false, why: 'blocked submit' };
-          if (kind !== 'field') return { ok: false, why: 'cannot fill a non-field in no-submit mode' };
+        const state = await el.evaluate(inspectControl, noSubmitAllow);
+        if (state.locked) return { ok: false, why: 'disabled field' };
+        if (noSubmit && state.submit) return { ok: false, why: 'blocked submit' };
+        if (stale()) return { ok: false, why: 'Page navigated during the action batch' };
+        if (state.kind === 'select') {
+          const option = await el.evaluate((node, value) => {
+            if (node.matches(':disabled') || node.getAttribute('aria-disabled') === 'true') return { locked: true };
+            const options = [...node.options].filter((item) => !item.matches(':disabled'));
+            const choice = options.find((item) => item.value === value) || options.find((item) => item.label.trim().toLowerCase() === value.trim().toLowerCase());
+            return choice ? { value: choice.value } : {};
+          }, String(value));
+          if (option.locked) return { ok: false, why: 'disabled field' };
+          if (!Object.hasOwn(option, 'value')) return { ok: false, why: 'no matching enabled option' };
           if (stale()) return { ok: false, why: 'Page navigated during the action batch' };
-        } else await el.click({ clickCount: 3 }).catch(() => {});
-        await el.evaluate((node) => { try { node.value = ''; } catch {} });
+          const selected = await el.select(option.value);
+          return selected.includes(option.value) ? { ok: true } : { ok: false, why: 'option was not selected' };
+        }
+        if (state.kind === 'checkbox' || state.kind === 'radio') {
+          const word = String(value).trim().toLowerCase();
+          const off = /^(?:false|0|no|off|uncheck|unchecked)$/.test(word);
+          if (state.kind === 'checkbox' && !off && !/^(?:true|1|yes|on|check|checked)$/.test(word)) return { ok: false, why: 'checkbox value must be checked or unchecked' };
+          if (state.kind === 'radio' && off && state.checked) return { ok: false, why: 'select a different radio option to clear this one' };
+          if (state.checked === !off) return { ok: true };
+          await el.click();
+          const checked = await el.evaluate((node) => node.checked);
+          return checked === !off ? { ok: true } : { ok: false, why: 'control did not change' };
+        }
+        if (state.kind !== 'text') return { ok: false, why: 'not a text field' };
+        const cleared = await el.evaluate((node) => {
+          if (node.matches(':disabled') || node.readOnly || node.getAttribute('aria-disabled') === 'true' || node.getAttribute('aria-readonly') === 'true') return false;
+          node.value = '';
+          return true;
+        });
+        if (cleared === false) return { ok: false, why: 'disabled field' };
+        if (stale()) return { ok: false, why: 'Page navigated during the action batch' };
         await el.type(String(value), { delay: 12 });
         let got;
         try { got = await el.evaluate((node) => String(node.value ?? '')); } catch { return { ok: true }; }  // the page navigated; typing was already done
@@ -292,14 +329,16 @@ export async function runHarness(options) {
   try {
     const blockAds = options.blockAds !== false;
     if (blockAds || options.noSubmit) ads = await installRequestGuards(page, { blockAds, noSubmit: options.noSubmit });
-    return await runTurns(options, () => revision, blockAds ? ads : null);
+    const result = await runTurns(options, () => revision, blockAds ? ads : null);
+    if (result.turns.some((turn) => turn.blockedSubmit)) result.blockedSubmit = true;
+    return result;
   } finally {
     page.off?.('framenavigated', recordNavigation);
     await ads?.cleanup().catch(() => {});
   }
 }
 
-async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = () => {}, noSubmit = false }, revision, ads) {
+async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = () => {}, noSubmit = false, noSubmitAllow = [] }, revision, ads) {
   const turns = [];
   const attempts = new Map();
   const read = async () => {
@@ -338,7 +377,8 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
     if (!snap.elements.length) {
       return { ok: false, done: false, turns, error: 'no actionable elements or confirmation on the page', final: snap };
     }
-    const prompt = buildPrompt(snap, goal);
+    const prior = turns.at(-1);
+    const prompt = buildPrompt(snap, goal) + (prior?.blockedSubmit ? '\nThe previous submit click was blocked intentionally. Do not retry it. Fill any remaining fields.' : '');
     const reply = await ask(prompt, turn);
     if (stale()) {
       turns.push({ turn, reply, actions: [], applied: [], navigated: true, ok: false, error: 'page changed while waiting for reply' });
@@ -367,7 +407,7 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
       turns.push({ turn, reply, actions: parsed.actions, applied: [], ok: false, loop: true, error });
       return { ok: false, done: false, turns, error, final: snap };
     }
-    const run = await applyActions(parsed.actions, driverFor(page, snap, stale, noSubmit));
+    const run = await applyActions(parsed.actions, driverFor(page, snap, stale, noSubmit, noSubmitAllow));
     // A click can start a navigation; let it land before the next read or the confirmation check.
     await settle(page);
     turns.push({
@@ -378,7 +418,8 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
     log('  applied ' + run.applied.length + '/' + parsed.actions.length + (run.ok ? '' : ' - ' + describeFailure(run)));
     if (noSubmit && run.failed?.error === 'blocked submit') {
       turns[turns.length - 1].blockedSubmit = true;
-      return { ok: false, done: false, blockedSubmit: true, turns, error: 'blocked submit', final: await read() };
+      attempts.set(key, turn);
+      continue;
     }
     if (ads && ads.blockedMain() !== blocked) {
       if (!await restoreAfterAd(snap)) {
@@ -449,6 +490,7 @@ export function serveMock(html = MOCK_HTML) {
 // ---- CLI ----
 const argOf = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 ? process.argv[i + 1] : def; };
 const flag = (name) => process.argv.includes('--' + name);
+const repeatArg = (name) => process.argv.flatMap((arg, pos) => arg === '--' + name && process.argv[pos + 1] && !process.argv[pos + 1].startsWith('--') ? [process.argv[pos + 1]] : []);
 
 if (import.meta.url === 'file://' + process.argv[1]) {
   const out = argOf('out', '');
@@ -482,7 +524,7 @@ if (import.meta.url === 'file://' + process.argv[1]) {
   }
   // Blocking is on by default. Explicit switches are accepted; the last one wins.
   const blockAds = process.argv.lastIndexOf('--block-ads') >= process.argv.lastIndexOf('--no-block-ads');
-  const run = await runHarness({ page, ask, startUrl: site.url, goal, maxTurns, blockAds, noSubmit: flag('no-submit'), log: (m) => console.log(m) });
+  const run = await runHarness({ page, ask, startUrl: site.url, goal, maxTurns, blockAds, noSubmit: flag('no-submit'), noSubmitAllow: repeatArg('no-submit-allow'), log: (m) => console.log(m) });
   const summary = {
     ok: run.ok, done: run.done, confirmed: !!run.confirmed, blockedSubmit: !!run.blockedSubmit, error: run.error || null,
     finalTitle: run.final && run.final.title, finalUrl: run.final && run.final.url,
