@@ -207,6 +207,8 @@ if (import.meta.url === 'file://' + process.argv[1]) {
   // --url drives a real page instead of the mock signup; --goal replaces the goal line the model is given.
   const startUrlArg = argOf('url', '');
   const goal = argOf('goal', GOAL);
+  // --shot saves a PNG of the page where the run ended, so a person can see what the model was looking at.
+  const shot = argOf('shot', '');
   const maxTurns = Number(argOf('max-turns', '8')) || 8;
   const exec = argOf('chrome', process.env.CHROME_PATH || '/usr/bin/google-chrome');
   const puppeteer = (await import('puppeteer-core')).default;
@@ -232,6 +234,7 @@ if (import.meta.url === 'file://' + process.argv[1]) {
   };
   console.log(JSON.stringify(summary, null, 2));
   if (out) fs.writeFileSync(out, JSON.stringify({ ...summary, trace: run.turns }, null, 2));
+  if (shot) { try { await page.screenshot({ path: shot }); console.log('shot ' + shot); } catch (e) { console.error('shot failed: ' + e.message); } }
   await browser.close();
   await site.close();
   process.exit(run.ok ? 0 : 1);
