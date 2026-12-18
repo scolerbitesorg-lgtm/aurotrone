@@ -134,7 +134,7 @@ export async function runHarness({ page, ask, maxTurns = 8, startUrl, log = () =
     }
     const prompt = buildPrompt(snap);
     const reply = await ask(prompt, turn);
-    const parsed = parseActionReply(reply);
+    const parsed = parseActionReply(reply, snap.elements);
     log('turn ' + turn + ': reply ' + JSON.stringify(String(reply).slice(0, 200)));
     // A page with nothing to act on ends the walkthrough: the prompt itself never asks for DONE, so the
     // harness has to notice the finish line instead of waiting for a word the model was not told to say.

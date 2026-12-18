@@ -37,8 +37,10 @@ const cleanValue = (s) => String(s)
  * Read every action in a reply, in order.
  * Returns { actions: [{op, n, value, raw}], done, unknown }. `unknown` lists reply lines that carried no
  * action, for the log; it is never an error on its own, because a model may add a word of prose.
+ * `elements` is the numbered element list the model was shown; it is what lets a tool-trained model answer
+ * in its own function-call JSON (see parseJsonCalls) instead of the CLICK/FILL lines.
  */
-export function parseActionReply(text) {
+export function parseActionReply(text, elements = null) {
   const body = String(text ?? '')
     .replace(/```[a-z]*\n?/gi, '')            // a fenced block around the reply
     .replace(/<\/?think>/gi, '')
@@ -72,7 +74,90 @@ export function parseActionReply(text) {
       actions.push({ op: 'fill', n, value, raw });
     }
   }
+  if (!actions.length) {
+    // No CLICK/FILL line at all: a tool-trained model may have answered in its own function-call JSON.
+    const calls = parseJsonCalls(body, elements);
+    if (calls) actions.push(...calls);
+  }
   return { actions, done, unknown };
+}
+
+// ---- function-call replies ------------------------------------------------------------------------
+//
+// A model trained for tool calling answers in its own JSON, not in CLICK/FILL lines. Salesforce
+// xLAM-2-8b-fc-r, on the mock signup (18 Dec 2026), sent:
+//
+//   [{"name": "fill_form", "arguments": {"name": "Aarav Malik", "email": "aarav@example.com",
+//     "password": "Rainbow123"}}]
+//
+// That is a correct reply in the format the model was trained on. Refusing it says more about the harness
+// than about the model, so a JSON call is translated into the same actions: an argument name is matched to
+// the element whose label carries it ("email" -> the "Email" field), and an element number is used as is.
+
+const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** Find the element number whose label matches a field name from a tool call. Fields win over links. */
+export function resolveByLabel(label, elements) {
+  if (!elements || !elements.length) return null;
+  const want = norm(label);
+  if (!want) return null;
+  const fields = elements.filter((e) => e.role === 'field');
+  const pool = fields.length ? [...fields, ...elements] : elements;
+  for (const e of pool) {
+    const n = norm(e.name);
+    if (n && (n === want || n.includes(want) || want.includes(n))) return e.n;
+  }
+  const words = want.split(' ').filter((w) => w.length > 2);
+  for (const e of pool) {
+    const n = norm(e.name);
+    if (words.length && words.some((w) => n.includes(w))) return e.n;
+  }
+  return null;
+}
+
+/**
+ * Translate a function-call reply into actions. Returns null when the reply is not JSON or carries no call,
+ * so the caller can keep treating it as prose. `elements` is required to resolve a field name to a number.
+ */
+export function parseJsonCalls(text, elements = null) {
+  const raw = String(text ?? '').replace(/```[a-z]*\n?/gi, '').replace(/```/g, '').trim();
+  if (!/^[[{]/.test(raw)) return null;
+  let data;
+  try { data = JSON.parse(raw); } catch { return null; }
+  const calls = Array.isArray(data) ? data
+    : Array.isArray(data.tool_calls) ? data.tool_calls
+      : (data.name || data.function || data.tool) ? [data] : [];
+  const actions = [];
+  for (const c of calls) {
+    const fn = (c && c.function) || c || {};
+    const name = String(fn.name || fn.tool || '').toLowerCase();
+    let args = fn.arguments ?? fn.args ?? fn.parameters ?? {};
+    if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = {}; } }
+    if (!name && !args) continue;
+    const clickLike = /click|press|tap|submit|select/.test(name);
+    if (clickLike) {
+      const cand = args.element ?? args.index ?? args.n ?? args.ref ?? args.target ?? args.label ?? args.text ?? args.name;
+      let n = Number(cand);
+      if (!Number.isInteger(n) || n < 1) n = resolveByLabel(cand, elements);
+      if (n) actions.push({ op: 'click', n, value: null, label: typeof cand === 'string' ? cand : '', raw: raw.slice(0, 120) });
+      continue;
+    }
+    const single = args.value ?? args.text ?? args.input;
+    const key = args.element ?? args.index ?? args.n ?? args.field ?? args.label ?? args.name;
+    const pairs = [];
+    if (key !== undefined && single !== undefined) pairs.push([key, single]);
+    else {
+      for (const [k, v] of Object.entries(args)) {
+        if (typeof v === 'string' || typeof v === 'number') pairs.push([k, String(v)]);
+      }
+    }
+    for (const [k, v] of pairs) {
+      let n = Number(k);
+      if (!Number.isInteger(n) || n < 1) n = resolveByLabel(k, elements);
+      if (n) actions.push({ op: 'fill', n, value: String(v), raw: raw.slice(0, 120) });
+    }
+  }
+  return actions.length ? actions : null;
 }
 
 /**

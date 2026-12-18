@@ -3,7 +3,7 @@
 // all of this runs without a browser. The last test drives the real loop over a fake page.
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { parseActionReply, applyActions, applyReply, describeActions, describeFailure } from '../actreply.mjs';
+import { parseActionReply, applyActions, applyReply, describeActions, describeFailure, parseJsonCalls } from '../actreply.mjs';
 import { runHarness, buildPrompt } from '../browserharness.mjs';
 
 // The reply Qwen2.5-7B-Instruct actually sent on the mock signup form page, 18 Dec 2026.
@@ -176,4 +176,38 @@ test('a confirmation page is success even when the model never says DONE', async
   assert.equal(run.confirmed, true);
   assert.equal(run.turns.length, 3, 'two action turns, then the confirmation turn that ends it');
   assert.equal(i, 2, 'the model was never asked again after the confirmation page appeared');
+});
+
+// Salesforce xLAM-2-8b-fc-r answers in its own function-call JSON. That is a correct reply in the format
+// it was trained on, so it is translated to actions instead of being thrown away as "no action".
+const FORM_ELEMENTS = [
+  { n: 1, role: 'link', name: 'Sign up now' }, { n: 2, role: 'link', name: 'Read the docs' },
+  { n: 3, role: 'link', name: 'See pricing' },
+  { n: 4, role: 'field', name: 'Full name' }, { n: 5, role: 'field', name: 'Email' },
+  { n: 6, role: 'field', name: 'Password' }, { n: 7, role: 'button', name: 'Create account' },
+];
+const REAL_XLAM = '[{"name": "fill_form", "arguments": {"name": "Aarav Malik", "email": "aarav@example.com", "password": "Rainbow123"}}]';
+
+test('a function-call JSON reply is translated to actions by field label', () => {
+  const p = parseActionReply(REAL_XLAM, FORM_ELEMENTS);
+  assert.deepEqual(p.actions.map((a) => [a.op, a.n, a.value]), [
+    ['fill', 4, 'Aarav Malik'], ['fill', 5, 'aarav@example.com'], ['fill', 6, 'Rainbow123'],
+  ]);
+});
+
+test('a JSON click call resolves by element number and by label', () => {
+  assert.deepEqual(parseActionReply('{"name":"click","arguments":{"element":7}}', FORM_ELEMENTS).actions.map((a) => [a.op, a.n]), [['click', 7]]);
+  assert.deepEqual(parseActionReply('{"name":"click","arguments":{"element":"Create account"}}', FORM_ELEMENTS).actions.map((a) => [a.op, a.n]), [['click', 7]]);
+});
+
+test('JSON that carries no usable call stays a refusal, not a guess', () => {
+  const p = parseActionReply('{"name":"search","arguments":{"query":"acme"}}', FORM_ELEMENTS);
+  assert.equal(p.actions.length, 0);
+  const q = parseActionReply('{"error":"rate limited"}', FORM_ELEMENTS);
+  assert.equal(q.actions.length, 0);
+});
+
+test('a prose reply is still prose when it is not JSON', () => {
+  assert.equal(parseJsonCalls('I would fill the name field first.', FORM_ELEMENTS), null);
+  assert.equal(parseJsonCalls('CLICK 1', FORM_ELEMENTS), null);
 });
