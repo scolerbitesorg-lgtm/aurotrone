@@ -188,6 +188,66 @@ export async function settle(page, ms = 6000) {
   try { await page.waitForFunction(() => document.readyState === 'complete', { timeout: ms }); } catch {}
 }
 
+const AD_HOSTS = [
+  'doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'adservice.google.com', 'googletagservices.com',
+];
+
+export function stripVignette(raw) {
+  let url;
+  try { url = new URL(raw); } catch { return raw; }
+  let changed = false;
+  if (url.searchParams.has('google_vignette')) { url.searchParams.delete('google_vignette'); changed = true; }
+  if (/^#google_vignette(?:$|[=?&])/i.test(url.hash)) { url.hash = ''; changed = true; }
+  return changed ? url.href : raw;
+}
+
+export function isAdRequest(raw) {
+  let url;
+  try { url = new URL(raw); } catch { return false; }
+  if (!['http:', 'https:'].includes(url.protocol)) return false;
+  const host = url.hostname.replace(/\.$/, '');
+  return AD_HOSTS.some((domain) => host === domain || host.endsWith('.' + domain)) || stripVignette(raw) !== raw;
+}
+
+async function installAdBlocking(page) {
+  if (!page.setRequestInterception) return null;
+  let blockedMain = 0;
+  const onRequest = (request) => {
+    if (request.isInterceptResolutionHandled()) return;
+    const block = isAdRequest(request.url());
+    if (block && request.isNavigationRequest() && request.frame() === page.mainFrame()) blockedMain++;
+    void (block ? request.abort('blockedbyclient') : request.continue()).catch(() => {});
+  };
+  page.on('request', onRequest);
+  try { await page.setRequestInterception(true); }
+  catch (error) { page.off('request', onRequest); throw error; }
+  return {
+    blockedMain: () => blockedMain,
+    async cleanup() {
+      try { await page.setRequestInterception(false); }
+      finally { page.off('request', onRequest); }
+    },
+  };
+}
+
+async function clearAdOverlays(page) {
+  const current = page.url();
+  const clean = stripVignette(current);
+  await page.evaluate((current, clean) => {
+    // Fragment changes can happen without a request. Don't reload or replay a form submission.
+    if (location.href === current && current !== clean) history.replaceState(history.state, '', clean);
+    // These are Google ad frame IDs; hide only the frame or its matching Google ad container.
+    const seen = document.querySelectorAll('iframe[id^="aswift_"], iframe[name^="aswift_"]');
+    for (const frame of seen) {
+      const id = /^aswift_\d+$/.test(frame.id) ? frame.id : frame.name;
+      if (!/^aswift_\d+$/.test(id)) continue;
+      const host = document.getElementById(id + '_host');
+      const ad = host?.contains(frame) ? host : frame;
+      ad.style.setProperty('display', 'none', 'important');
+    }
+  }, current, clean);
+}
+
 /**
  * The loop. `ask(prompt)` returns the model's reply text. Every action in a reply is applied in order;
  * a reply that stops early ends the run with the failing action named. Returns a full trace.
@@ -197,18 +257,46 @@ export async function runHarness(options) {
   let revision = 0;
   const recordNavigation = (frame) => { if (frame === page.mainFrame()) revision++; };
   page.on?.('framenavigated', recordNavigation);
-  try { return await runTurns(options, () => revision); }
-  finally { page.off?.('framenavigated', recordNavigation); }
+  let ads;
+  try {
+    if (options.blockAds !== false) ads = await installAdBlocking(page);
+    return await runTurns(options, () => revision, ads);
+  } finally {
+    page.off?.('framenavigated', recordNavigation);
+    await ads?.cleanup().catch(() => {});
+  }
 }
 
-async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = () => {} }, revision) {
+async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = () => {} }, revision, ads) {
   const turns = [];
   const attempts = new Map();
-  if (startUrl) await page.goto(startUrl, { waitUntil: 'domcontentloaded' });
+  const read = async () => {
+    if (ads) {
+      try { await clearAdOverlays(page); }
+      catch (error) { if (!TRANSIENT.test(String(error?.message || error))) throw error; }
+    }
+    return snapshotRetry(page);
+  };
+  const restoreAfterAd = async (snap) => {
+    const url = page.url();
+    if (!url.startsWith('chrome-error:') && !isAdRequest(url)) return true;
+    // Recover the previous view with a GET, not by replaying the click or a form submission.
+    try { await page.goto(stripVignette(snap.url), { waitUntil: 'domcontentloaded' }); return true; }
+    catch { return false; }
+  };
+  if (startUrl) {
+    const blocked = ads?.blockedMain();
+    try { await page.goto(ads ? stripVignette(startUrl) : startUrl, { waitUntil: 'domcontentloaded' }); }
+    catch (error) {
+      if (!ads || ads.blockedMain() === blocked) throw error;
+      return { ok: false, done: false, turns, error: 'the starting page redirected to a blocked ad', final: null };
+    }
+  }
   for (let turn = 1; turn <= maxTurns; turn++) {
-    const snap = await snapshotRetry(page);
+    const snap = await read();
     const pageRevision = revision();
-    const stale = () => revision() !== pageRevision;
+    const blocked = ads?.blockedMain();
+    const stale = () => revision() !== pageRevision || ads?.blockedMain() !== blocked;
     // A confirmation page ends the run as a success before the model is asked anything: the job is done,
     // and asking again only invites it to wander back into the form.
     if (looksConfirmed(snap)) {
@@ -223,6 +311,9 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
     if (stale()) {
       turns.push({ turn, reply, actions: [], applied: [], navigated: true, ok: false, error: 'page changed while waiting for reply' });
       await settle(page);
+      if (ads && ads.blockedMain() !== blocked && !await restoreAfterAd(snap)) {
+        return { ok: false, done: false, turns, error: 'blocked an ad redirect, but could not restore the page', final: snap };
+      }
       continue;
     }
     const parsed = parseActionReply(reply, snap.elements);
@@ -253,8 +344,17 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
       multi: parsed.actions.length > 1,
     });
     log('  applied ' + run.applied.length + '/' + parsed.actions.length + (run.ok ? '' : ' - ' + describeFailure(run)));
+    if (ads && ads.blockedMain() !== blocked) {
+      if (!await restoreAfterAd(snap)) {
+        return { ok: false, done: false, turns, error: 'blocked an ad redirect, but could not restore the page', final: snap };
+      }
+      turns[turns.length - 1].blockedAd = true;
+      attempts.set(key, turn);
+      log('  blocked an ad redirect; reading the page again');
+      continue;
+    }
     if (!run.ok) {
-      const after = await snapshotRetry(page);
+      const after = await read();
       // A page that navigated under the turn is not a failure: the elements the model was shown belong to
       // the old document. The run takes a fresh snapshot and carries on from the new page. On
       // practice.expandtesting.com/register the submit navigated to /login mid-turn and the run stopped
@@ -270,12 +370,12 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
     }
     attempts.set(key, turn);
     if (parsed.done) {
-      const after = await snapshotRetry(page);
+      const after = await read();
       if (looksConfirmed(after)) return { ok: true, done: true, confirmed: true, turns, final: after };
       return { ok: false, done: false, turns, error: 'model said DONE without page confirmation', final: after };
     }
   }
-  const final = await snapshotRetry(page);
+  const final = await read();
   if (looksConfirmed(final)) return { ok: true, done: true, confirmed: true, turns, final };
   return { ok: false, done: false, turns, error: 'no page confirmation in ' + maxTurns + ' turns', final };
 }
@@ -344,7 +444,9 @@ if (import.meta.url === 'file://' + process.argv[1]) {
     console.error('give --replies <file> (replay) or --model-url <llama-server chat/completions url>');
     process.exit(2);
   }
-  const run = await runHarness({ page, ask, startUrl: site.url, goal, maxTurns, log: (m) => console.log(m) });
+  // Blocking is on by default. Explicit switches are accepted; the last one wins.
+  const blockAds = process.argv.lastIndexOf('--block-ads') >= process.argv.lastIndexOf('--no-block-ads');
+  const run = await runHarness({ page, ask, startUrl: site.url, goal, maxTurns, blockAds, log: (m) => console.log(m) });
   const summary = {
     ok: run.ok, done: run.done, confirmed: !!run.confirmed, error: run.error || null,
     finalTitle: run.final && run.final.title, finalUrl: run.final && run.final.url,

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import { EventEmitter } from 'node:events';
 import { parseActionReply, applyActions, applyReply, describeActions, describeFailure, parseJsonCalls } from '../actreply.mjs';
-import { runHarness, buildPrompt, buildSystemPrompt, SYSTEM_PROMPT, looksConfirmed } from '../browserharness.mjs';
+import { runHarness, buildPrompt, buildSystemPrompt, SYSTEM_PROMPT, looksConfirmed, isAdRequest, stripVignette } from '../browserharness.mjs';
 
 // The reply Qwen2.5-7B-Instruct actually sent on the mock signup form page, 18 Dec 2026.
 const REAL_MULTI = 'FILL 4 Aarav Malik / FILL 5 aarav@example.com / FILL 6 Rainbow123 / CLICK 7 Create account';
@@ -383,4 +383,59 @@ test('the same action number on changed visible controls is allowed', async () =
   const run = await runHarness({ page, maxTurns: 2, ask: async () => 'CLICK 1' });
   assert.equal(run.confirmed, true);
   assert.equal(state, 2);
+});
+
+test('ad blocking matches Google ad hostnames and vignette markers, not lookalikes or unrelated Google hosts', () => {
+  for (const host of ['doubleclick.net', 'pagead2.googlesyndication.com', 'googleadservices.com', 'adservice.google.com', 'www.googletagservices.com']) {
+    assert.equal(isAdRequest('https://' + host + '/test'), true, host);
+  }
+  for (const url of ['https://doubleclick.net.example.test/', 'https://notdoubleclick.net/', 'https://www.google.com/recaptcha/', 'https://example.test/?label=google_vignette', 'about:blank']) {
+    assert.equal(isAdRequest(url), false, url);
+  }
+  assert.equal(isAdRequest('https://example.test/signup#google_vignette'), true);
+  assert.equal(isAdRequest('https://example.test/signup?google_vignette=1'), true);
+  assert.equal(stripVignette('https://example.test/signup?x=1&google_vignette=1#google_vignette'), 'https://example.test/signup?x=1');
+});
+
+function adRedirectPage() {
+  const page = new EventEmitter();
+  const signup = 'https://example.test/signup';
+  const frame = {};
+  let url = signup, registered = false;
+  const blocked = [], visited = [], interception = [];
+  page.mainFrame = () => frame;
+  page.url = () => url;
+  page.setRequestInterception = async (enabled) => { interception.push(enabled); };
+  page.goto = async (u) => { visited.push(u); url = u; };
+  page.evaluate = async (_fn, current) => current ? undefined : ({ url, title: registered ? 'Account created' : 'Register', text: '', elements: [
+    { n: 1, role: 'link', name: 'Next' }, { n: 2, role: 'button', name: 'Register' },
+  ] });
+  page.$ = async (selector) => ({ click: async () => {
+    if (selector.includes('2')) { registered = true; return; }
+    const ad = 'https://example.test/?google_vignette=1';
+    page.emit('request', {
+      url: () => ad, isInterceptResolutionHandled: () => false, isNavigationRequest: () => true, frame: () => frame,
+      abort: async () => { blocked.push(ad); url = 'chrome-error://chromewebdata/'; },
+      continue: async () => { url = ad; },
+    });
+  } });
+  return { page, signup, blocked, visited, interception };
+}
+
+test('a blocked ad redirect restores the page and asks again without repeating the click', async () => {
+  const { page, signup, blocked, visited, interception } = adRedirectPage();
+  const run = await runHarness({ page, startUrl: signup + '#google_vignette', maxTurns: 2, ask: async (_, turn) => 'CLICK ' + turn });
+  assert.equal(run.confirmed, true);
+  assert.equal(run.turns[0].blockedAd, true);
+  assert.equal(blocked.length, 1);
+  assert.deepEqual(visited, [signup, signup]);
+  assert.deepEqual(interception, [true, false]);
+  assert.equal(page.listenerCount('request'), 0);
+});
+
+test('ad blocking can be disabled', async () => {
+  const { page, signup, interception } = adRedirectPage();
+  const run = await runHarness({ page, startUrl: signup, blockAds: false, maxTurns: 1, ask: async () => 'CLICK 2' });
+  assert.equal(run.confirmed, true);
+  assert.deepEqual(interception, []);
 });
