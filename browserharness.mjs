@@ -103,18 +103,46 @@ export function driverFor(page, snap) {
       const el = await handle(n);
       return el || null;
     },
-    click: async (el) => { try { await el.click(); await page.evaluate(() => new Promise((r) => setTimeout(r, 120))); return { ok: true }; } catch (e) { return { ok: false, why: String(e.message || e).slice(0, 160) }; } },
+    click: async (el) => {
+      try { await el.click(); } catch (e) { return { ok: false, why: String(e.message || e).slice(0, 160) }; }
+      // A click that navigates destroys the page context; the click still happened, so the delay is best effort.
+      try { await page.evaluate(() => new Promise((r) => setTimeout(r, 120))); } catch {}
+      return { ok: true };
+    },
     fill: async (el, value) => {
       try {
         await el.click({ clickCount: 3 }).catch(() => {});
         await el.evaluate((node) => { try { node.value = ''; } catch {} });
         await el.type(String(value), { delay: 12 });
-        const got = await el.evaluate((node) => String(node.value ?? ''));
+        let got;
+        try { got = await el.evaluate((node) => String(node.value ?? '')); } catch { return { ok: true }; }  // the page navigated; typing was already done
         if (got !== String(value)) return { ok: false, why: 'the field holds "' + got.slice(0, 40) + '" after typing' };
         return { ok: true };
       } catch (e) { return { ok: false, why: String(e.message || e).slice(0, 160) }; }
     },
   };
+}
+
+/** A real page navigates under the harness. Retry the read while the new document comes up. */
+const TRANSIENT = /Execution context was destroyed|detached|navigating frame|Cannot find context|Target closed|Session closed|Node is detached/i;
+
+export async function snapshotRetry(page, tries = 4) {
+  let lastErr;
+  for (let i = 0; i < tries; i++) {
+    try { return await snapshot(page); } catch (e) {
+      lastErr = e;
+      if (!TRANSIENT.test(String((e && e.message) || e))) throw e;
+      await new Promise((r) => setTimeout(r, 400 + i * 500));
+      try { await page.waitForFunction(() => document.readyState !== 'loading', { timeout: 6000 }); } catch {}
+    }
+  }
+  throw lastErr;
+}
+
+/** Let a click's navigation finish before the page is read again. Best effort, never fatal. */
+export async function settle(page, ms = 6000) {
+  try { await page.waitForNetworkIdle({ idleTime: 400, timeout: ms }); } catch {}
+  try { await page.waitForFunction(() => document.readyState === 'complete', { timeout: ms }); } catch {}
 }
 
 /**
@@ -125,7 +153,7 @@ export async function runHarness({ page, ask, maxTurns = 8, startUrl, goal = GOA
   const turns = [];
   if (startUrl) await page.goto(startUrl, { waitUntil: 'domcontentloaded' });
   for (let turn = 1; turn <= maxTurns; turn++) {
-    const snap = await snapshot(page);
+    const snap = await snapshotRetry(page);
     // A confirmation page ends the run as a success before the model is asked anything: the job is done,
     // and asking again only invites it to wander back into the form.
     if (looksConfirmed(snap)) {
@@ -151,6 +179,8 @@ export async function runHarness({ page, ask, maxTurns = 8, startUrl, goal = GOA
       return { ok: false, done: false, turns, error: 'turn ' + turn + ': the reply carried no action', final: snap };
     }
     const run = await applyActions(parsed.actions, driverFor(page, snap));
+    // A click can start a navigation; let it land before the next read or the confirmation check.
+    await settle(page);
     turns.push({
       turn, reply, actions: parsed.actions, applied: run.applied,
       ok: run.ok, error: run.ok ? null : describeFailure(run), failed: run.failed || null,
@@ -158,12 +188,12 @@ export async function runHarness({ page, ask, maxTurns = 8, startUrl, goal = GOA
     });
     log('  applied ' + run.applied.length + '/' + parsed.actions.length + (run.ok ? '' : ' - ' + describeFailure(run)));
     if (!run.ok) {
-      const after = await snapshot(page);
+      const after = await snapshotRetry(page);
       return { ok: false, done: false, turns, error: 'turn ' + turn + ': ' + describeFailure(run), final: after };
     }
-    if (parsed.done) { const after = await snapshot(page); return { ok: true, done: true, turns, final: after }; }
+    if (parsed.done) { const after = await snapshotRetry(page); return { ok: true, done: true, turns, final: after }; }
   }
-  const final = await snapshot(page);
+  const final = await snapshotRetry(page);
   return { ok: false, done: false, turns, error: 'the model did not reach DONE in ' + maxTurns + ' turns', final };
 }
 
