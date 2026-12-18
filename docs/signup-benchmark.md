@@ -13,3 +13,7 @@ Use `--no-submit` for a dry run. The harness skips final submit controls, record
 The snapshot distinguishes text fields, selects, radios, checkboxes and buttons, and marks disabled and read-only fields. `FILL` leaves locked fields untouched, selects an enabled option by value or label, and checks the requested radio option or changes a checkbox to the requested state. Use `checked` or `unchecked` for a checkbox.
 
 If the model still tries to fill a locked control, the turn records `skipped disabled [n]`, leaves the value untouched, and runs the remaining actions in the batch. An empty snapshot is retried up to three times before the harness reports that the page has no actionable elements.
+
+In `--no-submit` mode, a recognizable final form with every required field filled can finish with `preSubmitComplete: true`, `confirmed: false`, and `form complete, submit blocked`. This counts filled required controls (including a prefilled disabled field or a checked radio in a required group); it does not prove server-side validation or account creation. Checkbox groups are not counted. Do not count intermediate forms: identify their submit label in `--no-submit-allow` (for example, `--no-submit-allow "Signup"`).
+
+Turn records include the page URL and counts of detected required fields. The harness stops when it bounces back to the first of two pages without an increase in the number of completed required fields.

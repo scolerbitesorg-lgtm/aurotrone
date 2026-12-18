@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import { EventEmitter } from 'node:events';
 import { parseActionReply, applyActions, applyReply, describeActions, describeFailure, parseJsonCalls } from '../actreply.mjs';
-import { runHarness, buildPrompt, buildSystemPrompt, SYSTEM_PROMPT, looksConfirmed, isAdRequest, stripVignette, inspectControl, driverFor, snapshotRetry } from '../browserharness.mjs';
+import { runHarness, buildPrompt, buildSystemPrompt, SYSTEM_PROMPT, looksConfirmed, isAdRequest, stripVignette, inspectControl, driverFor, snapshotRetry, finalForm } from '../browserharness.mjs';
 
 // The reply Qwen2.5-7B-Instruct actually sent on the mock signup form page, 18 Dec 2026.
 const REAL_MULTI = 'FILL 4 Aarav Malik / FILL 5 aarav@example.com / FILL 6 Rainbow123 / CLICK 7 Create account';
@@ -443,7 +443,7 @@ test('ad blocking can be disabled', async () => {
 
 function fakeControl(tag, { type = '', text = '', value = '', attrs = {}, form = null } = {}) {
   const node = { tagName: tag.toUpperCase(), type, innerText: text, value, form, getAttribute: (key) => attrs[key] ?? null, matches: (selector) => selector === ':disabled' && Boolean(attrs.disabled) };
-  node.closest = () => ['button', 'input'].includes(tag) || attrs.role === 'button' ? node : null;
+  node.closest = (selector) => selector === 'form' ? form : ['button', 'input'].includes(tag) || attrs.role === 'button' ? node : null;
   return node;
 }
 
@@ -619,4 +619,66 @@ test('an empty page is returned only after the snapshot retry limit', async () =
   const page = { evaluate: async () => { reads++; return { title: 'Application Error', text: '', elements: [] }; } };
   assert.deepEqual((await snapshotRetry(page, 3)).elements, []);
   assert.equal(reads, 3);
+});
+
+const statusForm = (submitLabel, requiredTotal, requiredFilled) => ({
+  buttons: [{ submitLabel, labels: [submitLabel] }], requiredTotal, requiredFilled,
+  missing: Array.from({ length: requiredTotal - requiredFilled }, () => 'Missing field'),
+});
+
+test('final form selection ignores allow-listed intermediate controls and ambiguous competing forms', () => {
+  assert.equal(finalForm({ forms: [statusForm('Sign up', 1, 1)] }, ['SIGN UP']), null);
+  assert.equal(finalForm({ forms: [statusForm('Register', 1, 1), statusForm('Create Account', 2, 0)] }), null);
+  assert.equal(finalForm({ forms: [statusForm('Submit', 1, 1), statusForm('Create Account', 2, 0)] }).submitLabel, 'Create Account');
+});
+
+test('only a dry run can finish as form complete without submitting or claiming confirmation', async () => {
+  const page = { evaluate: async () => ({ title: 'Signup', url: 'mock://signup', text: '', elements: [{ n: 1, role: 'button' }], forms: [statusForm('Create Account', 2, 2)] }) };
+  const run = await runHarness({ page, noSubmit: true, blockAds: false, ask: async () => assert.fail('already complete') });
+  assert.equal(run.ok, true);
+  assert.equal(run.confirmed, false);
+  assert.equal(run.preSubmitComplete, true);
+  assert.equal(run.submitLabel, 'Create Account');
+  assert.equal(run.note, 'form complete, submit blocked');
+  assert.equal(run.turns[0].requiredFilled, 2);
+  const standard = await runHarness({ page, ask: async () => 'DONE' });
+  assert.equal(standard.ok, false);
+});
+
+test('incomplete and zero-required forms do not pass as dry-run completion', async () => {
+  for (const form of [statusForm('Register', 2, 1), statusForm('Register', 0, 0)]) {
+    const page = { evaluate: async () => ({ title: 'Signup', url: 'mock://signup', text: '', elements: [{ n: 1, role: 'button' }], forms: [form] }) };
+    const run = await runHarness({ page, noSubmit: true, blockAds: false, ask: async () => 'DONE' });
+    assert.equal(run.ok, false);
+    assert.equal(Boolean(run.preSubmitComplete), false);
+  }
+});
+
+function bouncingForm(progressOnReturn) {
+  let clicks = 0;
+  const page = {
+    evaluate: async () => {
+      const url = clicks % 2 ? 'mock://B' : 'mock://A';
+      const filled = clicks >= 2 && progressOnReturn ? 1 : 0;
+      return { url, title: 'Signup', text: '', elements: [{ n: 1, role: 'link' }], forms: [statusForm('Register', 2, filled)] };
+    },
+    $: async () => ({ click: async () => { clicks++; } }),
+  };
+  return page;
+}
+
+test('cross-page loop stops on A/B/A before asking again when fields are not progressing', async () => {
+  const seen = [];
+  const run = await runHarness({ page: bouncingForm(false), ask: async (_, turn) => { seen.push(turn); return 'CLICK 1'; } });
+  assert.deepEqual(seen, [1, 2]);
+  assert.equal(run.error, 'loop: bouncing between mock://A and mock://B, no field progress');
+  assert.deepEqual(run.turns.map(({ url, requiredFilled }) => [url, requiredFilled]), [['mock://A', 0], ['mock://B', 0], ['mock://A', 0]]);
+});
+
+test('revisiting a page with more required fields filled is not classified as a bounce', async () => {
+  const seen = [];
+  const run = await runHarness({ page: bouncingForm(true), ask: async (_, turn) => { seen.push(turn); return turn < 3 ? 'CLICK 1' : 'DONE'; } });
+  assert.deepEqual(seen, [1, 2, 3]);
+  assert.equal(run.turns.at(-1).requiredFilled, 1);
+  assert.doesNotMatch(run.error, /bouncing/);
 });

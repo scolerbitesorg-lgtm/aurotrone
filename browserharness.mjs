@@ -118,8 +118,54 @@ export async function snapshot(page) {
       const value = inputType === 'password' && e.value ? '[filled]' : (e.value || '');
       out.push({ n, role, name, label, placeholder, inputType, value, section: sectionOf(e), disabled: e.matches(':disabled'), readOnly: !!e.readOnly });
     });
-    return { url: location.href, title: document.title, text: (document.body.innerText || '').replace(/\n{2,}/g, '\n').trim().slice(0, 1200), elements: out };
+    const forms = [];
+    const controlNames = (e) => [labelOf(e), clean(e.innerText), clean(e.value)].filter(Boolean);
+    for (const form of document.forms) {
+      const members = [...new Set([...form.elements, ...form.querySelectorAll('[role="button"]')])].filter(vis);
+      const buttons = members.flatMap((e) => {
+        if (!e.matches('button,input[type="submit"],input[type="image"],input[type="button"],[role="button"]')) return [];
+        if (e.form ? e.form !== form : e.closest('form') !== form) return [];
+        const names = controlNames(e);
+        const submitLabel = names.find((name) => /^(?:create (?:an? |your )?account|register|sign[\s-]*up|submit|place (?:an? |your )?order|complete)\b/i.test(name));
+        return submitLabel ? [{ submitLabel, labels: names, n: Number(e.getAttribute('data-arow-n')) }] : [];
+      });
+      if (!buttons.length) continue;
+      const required = [], radios = new Map();
+      for (const e of members) {
+        if (!e.matches('input,select,textarea') || e.form !== form || /^(?:hidden|button|submit|image|reset|checkbox)$/.test(e.type)) continue;
+        const label = labelOf(e);
+        const heading = clean(e.closest('fieldset')?.querySelector(':scope > legend')?.textContent);
+        const isRequired = e.required || label.includes('*') || Array.from(e.labels || []).some((item) => clean(item.textContent).includes('*'))
+          || (e.type === 'radio' && heading.includes('*'));
+        const name = label || e.name || e.id || 'field ' + e.getAttribute('data-arow-n');
+        if (e.type === 'radio') {
+          const key = e.name || e;
+          const group = radios.get(key) || { name: heading || e.name || name, required: false, filled: false };
+          group.required ||= isRequired;
+          group.filled ||= e.checked;
+          radios.set(key, group);
+        } else if (isRequired) required.push({ name, filled: String(e.value ?? '').trim().length > 0 });
+      }
+      for (const group of radios.values()) if (group.required) required.push({ name: group.name, filled: group.filled });
+      forms.push({ buttons, requiredTotal: required.length, requiredFilled: required.filter((item) => item.filled).length, missing: required.filter((item) => !item.filled).map((item) => item.name) });
+    }
+    return { url: location.href, title: document.title, text: (document.body.innerText || '').replace(/\n{2,}/g, '\n').trim().slice(0, 1200), elements: out, forms };
   });
+}
+
+/** Select one recognizable final form. Never call an ambiguous or zero-required-fields form complete. */
+export function finalForm(snap, allow = []) {
+  const norm = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const allowed = new Set(allow.map(norm).filter(Boolean));
+  const priority = (label) => /^(?:create|register)\b/i.test(label) ? 3 : (/^submit\b/i.test(label) ? 1 : 2);
+  const candidates = (snap.forms || []).flatMap((form) => {
+    const buttons = form.buttons.filter((button) => !button.labels.some((label) => allowed.has(norm(label))));
+    buttons.sort((a, b) => priority(b.submitLabel) - priority(a.submitLabel));
+    return buttons.length ? [{ ...form, submitLabel: buttons[0].submitLabel, score: priority(buttons[0].submitLabel) }] : [];
+  }).sort((a, b) => b.score - a.score);
+  if (!candidates.length || candidates[0].score === candidates[1]?.score) return null;
+  if (candidates[0].score === 1 && (snap.forms || []).some((form) => form.buttons.some((button) => priority(button.submitLabel) > 1))) return null;
+  return candidates[0];
 }
 
 /** The user message the model gets: the goal, the page text and the numbered elements. */
@@ -148,9 +194,10 @@ export function inspectControl(node, allow = []) {
     .map((id) => control.ownerDocument.getElementById(id)?.textContent || '').join(' ') : '';
   const normalize = (value) => String(value || '').trim().replace(/\s+/g, ' ').toLowerCase();
   const labels = (buttonLike || nativeSubmit ? [control.innerText, control.value, control.getAttribute('aria-label'), labelledBy, control.getAttribute('title')] : []).map(normalize);
-  const finalLabel = /^(?:register|create (?:an? |your )?account|place (?:an? |your )?order|confirm|submit)\b/i;
+  const finalLabel = /^(?:register|create (?:an? |your )?account|place (?:an? |your )?order|confirm|submit|complete)\b/i;
   const allowed = allow.map(normalize).some((label) => label && labels.includes(label));
-  const submit = labels.some((label) => finalLabel.test(label)) || (!!nativeSubmit && !allowed);
+  const signupInForm = (control?.form || control?.closest('form')) && labels.some((label) => /^sign[\s-]*up\b/i.test(label));
+  const submit = labels.some((label) => finalLabel.test(label)) || ((!!nativeSubmit || !!signupInForm) && !allowed);
   const fieldTag = node.tagName.toLowerCase();
   const kind = fieldTag === 'select' ? 'select' : fieldTag === 'input' && ['checkbox', 'radio'].includes(node.type) ? node.type
     : fieldTag === 'textarea' || (fieldTag === 'input' && ['text', 'password', 'email', 'url', 'tel', 'search', 'number'].includes(node.type)) ? 'text' : 'other';
@@ -345,6 +392,16 @@ export async function runHarness(options) {
 async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = () => {}, noSubmit = false, noSubmitAllow = [] }, revision, ads) {
   const turns = [];
   const attempts = new Map();
+  const progress = [];
+  const stats = (snap, form = finalForm(snap, noSubmitAllow)) => ({ url: snap.url, requiredFilled: form?.requiredFilled ?? 0, requiredTotal: form?.requiredTotal ?? 0 });
+  const ready = (snap, form, turn) => {
+    if (!noSubmit || !form?.requiredTotal || form.missing.length) return null;
+    const note = 'form complete, submit blocked';
+    const summary = { preSubmitComplete: true, blockedSubmit: true, submitLabel: form.submitLabel, note };
+    turns.push({ turn, reply: null, actions: [], applied: [], ok: true, ...stats(snap, form), ...summary });
+    log(note + ' (' + form.submitLabel + ')');
+    return { ok: true, done: true, confirmed: false, ...summary, turns, final: snap };
+  };
   const read = async () => {
     if (ads) {
       try { await clearAdOverlays(page); }
@@ -369,23 +426,38 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
   }
   for (let turn = 1; turn <= maxTurns; turn++) {
     const snap = await read();
+    const form = finalForm(snap, noSubmitAllow);
+    const current = stats(snap, form);
+    const record = (entry) => turns.push({ ...current, ...entry });
     const pageRevision = revision();
     const blocked = ads?.blockedMain();
     const stale = () => revision() !== pageRevision || ads?.blockedMain() !== blocked;
     // A confirmation page ends the run as a success before the model is asked anything: the job is done,
     // and asking again only invites it to wander back into the form.
     if (looksConfirmed(snap)) {
-      turns.push({ turn, reply: null, actions: [], applied: [], ok: true, done: true, confirmed: true, snap: { url: snap.url, title: snap.title } });
+      record({ turn, reply: null, actions: [], applied: [], ok: true, done: true, confirmed: true, snap: { url: snap.url, title: snap.title } });
       return { ok: true, done: true, confirmed: true, turns, final: snap };
     }
+    const complete = ready(snap, form, turn);
+    if (complete) return complete;
+    const [twoBack, previous] = progress.slice(-2);
+    if (twoBack && previous && twoBack.url === current.url && previous.url !== current.url
+      && current.requiredFilled <= twoBack.requiredFilled && previous.requiredFilled <= twoBack.requiredFilled) {
+      const error = 'loop: bouncing between ' + current.url + ' and ' + previous.url + ', no field progress';
+      record({ turn, reply: null, actions: [], applied: [], ok: false, loop: true, error });
+      return { ok: false, done: false, turns, error, final: snap };
+    }
+    progress.push(current);
     if (!snap.elements.length) {
-      return { ok: false, done: false, turns, error: 'no actionable elements or confirmation on the page', final: snap };
+      const error = 'no actionable elements or confirmation on the page';
+      record({ turn, reply: null, actions: [], applied: [], ok: false, error });
+      return { ok: false, done: false, turns, error, final: snap };
     }
     const prior = turns.at(-1);
     const prompt = buildPrompt(snap, goal) + (prior?.blockedSubmit ? '\nThe previous submit click was blocked intentionally. Do not retry it. Fill any remaining fields.' : '');
     const reply = await ask(prompt, turn);
     if (stale()) {
-      turns.push({ turn, reply, actions: [], applied: [], navigated: true, ok: false, error: 'page changed while waiting for reply' });
+      record({ turn, reply, actions: [], applied: [], navigated: true, ok: false, error: 'page changed while waiting for reply' });
       await settle(page);
       if (ads && ads.blockedMain() !== blocked && !await restoreAfterAd(snap)) {
         return { ok: false, done: false, turns, error: 'blocked an ad redirect, but could not restore the page', final: snap };
@@ -395,12 +467,12 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
     const parsed = parseActionReply(reply, snap.elements);
     log('turn ' + turn + ': reply ' + JSON.stringify(String(reply).slice(0, 200)));
     if (!parsed.actions.length) {
-      turns.push({ turn, reply, actions: [], applied: [], ok: false, error: 'the reply carried no CLICK or FILL action' });
+      record({ turn, reply, actions: [], applied: [], ok: false, error: 'the reply carried no CLICK or FILL action' });
       return { ok: false, done: false, turns, error: 'turn ' + turn + ': the reply carried no action', final: snap };
     }
     // Values filled by the previous batch are expected to change. The same ordered batch against the
     // same page text and controls is a loop, even if the model changed its separators or casing.
-    const pageKey = JSON.stringify([snap.url, snap.title, snap.text, snap.elements.map(
+    const pageKey = JSON.stringify([snap.url, snap.title, snap.text, current.requiredFilled, snap.elements.map(
       ({ n, role, name, label, placeholder, inputType, section }) => [n, role, name, label, placeholder, inputType, section],
     )]);
     const batchKey = JSON.stringify(parsed.actions.map(({ op, n, value }) => [op, n, value]));
@@ -408,13 +480,13 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
     if (attempts.has(key)) {
       const batch = parsed.actions.map(({ op, n }) => op.toUpperCase() + ' ' + n).join(' / ');
       const error = 'loop at ' + batch + ' (same batch as turn ' + attempts.get(key) + ')';
-      turns.push({ turn, reply, actions: parsed.actions, applied: [], ok: false, loop: true, error });
+      record({ turn, reply, actions: parsed.actions, applied: [], ok: false, loop: true, error });
       return { ok: false, done: false, turns, error, final: snap };
     }
     const run = await applyActions(parsed.actions, driverFor(page, snap, stale, noSubmit, noSubmitAllow));
     // A click can start a navigation; let it land before the next read or the confirmation check.
     await settle(page);
-    turns.push({
+    record({
       turn, reply, actions: parsed.actions, applied: run.applied, skipped: run.skipped,
       ok: run.ok, error: run.ok ? null : describeFailure(run), failed: run.failed || null,
       multi: parsed.actions.length > 1,
@@ -454,12 +526,12 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
     if (parsed.done) {
       const after = await read();
       if (looksConfirmed(after)) return { ok: true, done: true, confirmed: true, turns, final: after };
-      return { ok: false, done: false, turns, error: 'model said DONE without page confirmation', final: after };
+      return ready(after, finalForm(after, noSubmitAllow), turn + 1) || { ok: false, done: false, turns, error: 'model said DONE without page confirmation', final: after };
     }
   }
   const final = await read();
   if (looksConfirmed(final)) return { ok: true, done: true, confirmed: true, turns, final };
-  return { ok: false, done: false, turns, error: 'no page confirmation in ' + maxTurns + ' turns', final };
+  return ready(final, finalForm(final, noSubmitAllow), maxTurns + 1) || { ok: false, done: false, turns, error: 'no page confirmation in ' + maxTurns + ' turns', final };
 }
 
 /** Ask a llama-server (OpenAI-compatible) for the next reply. Temperature 0: the same page gives the same answer. */
@@ -531,9 +603,9 @@ if (import.meta.url === 'file://' + process.argv[1]) {
   const blockAds = process.argv.lastIndexOf('--block-ads') >= process.argv.lastIndexOf('--no-block-ads');
   const run = await runHarness({ page, ask, startUrl: site.url, goal, maxTurns, blockAds, blockPosts: flag('block-posts'), noSubmit: flag('no-submit'), noSubmitAllow: repeatArg('no-submit-allow'), log: (m) => console.log(m) });
   const summary = {
-    ok: run.ok, done: run.done, confirmed: !!run.confirmed, blockedSubmit: !!run.blockedSubmit, error: run.error || null,
+    ok: run.ok, done: run.done, confirmed: !!run.confirmed, blockedSubmit: !!run.blockedSubmit, preSubmitComplete: !!run.preSubmitComplete, submitLabel: run.submitLabel || null, note: run.note || null, error: run.error || null,
     finalTitle: run.final && run.final.title, finalUrl: run.final && run.final.url,
-    turns: run.turns.map((t) => ({ turn: t.turn, actions: t.actions.length, applied: t.applied.length, skipped: (t.skipped || []).map(({ note }) => note), ok: t.ok, error: t.error || null, blockedSubmit: !!t.blockedSubmit, plan: describeActions(t.actions) })),
+    turns: run.turns.map((t) => ({ turn: t.turn, url: t.url, requiredFilled: t.requiredFilled, requiredTotal: t.requiredTotal, submitLabel: t.submitLabel || null, note: t.note || null, preSubmitComplete: !!t.preSubmitComplete, actions: t.actions.length, applied: t.applied.length, skipped: (t.skipped || []).map(({ note }) => note), ok: t.ok, error: t.error || null, blockedSubmit: !!t.blockedSubmit, plan: describeActions(t.actions) })),
   };
   console.log(JSON.stringify(summary, null, 2));
   if (out) fs.writeFileSync(out, JSON.stringify({ ...summary, trace: run.turns }, null, 2));
