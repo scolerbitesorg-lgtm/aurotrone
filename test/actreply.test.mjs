@@ -331,3 +331,56 @@ test('a bare model DONE is not confirmation', async () => {
   const run = await runHarness({ page, ask: async () => 'DONE' });
   assert.equal(run.ok, false);
 });
+
+test('the prompt includes a field label, placeholder and type without replacing the label with its value', () => {
+  const prompt = buildPrompt({
+    url: 'mock://register', title: 'Register', text: '',
+    elements: [{ n: 12, role: 'field', name: 'fallback', label: 'email', placeholder: 'Enter your email', inputType: 'email', value: 'casey@example.test' }],
+  });
+  assert.match(prompt, /\[12\] field "email" \(placeholder "Enter your email", type email\) = "casey@example.test"/);
+});
+
+function formForLoopTests() {
+  const fields = { 11: '', 12: '' };
+  const fills = [];
+  const page = {
+    evaluate: async () => ({ url: 'mock://register', title: 'Register', text: '', elements: Object.entries(fields).map(([id, value]) => ({
+      n: Number(id), role: 'field', name: 'Field ' + id, value,
+    })) }),
+    $: async (selector) => {
+      const n = Number(/\[data-arow-n="(\d+)"\]/.exec(selector)[1]);
+      return { click: async () => {}, evaluate: async () => fields[n], type: async (v) => { fields[n] = v; fills.push([n, v]); } };
+    },
+  };
+  return { page, fills };
+}
+
+test('the same parsed batch on the same form stops before acting a second time', async () => {
+  const { page, fills } = formForLoopTests();
+  const replies = ['FILL 11 example / FILL 12 alternate', 'fill [11] example, fill [12] alternate'];
+  const run = await runHarness({ page, maxTurns: 12, ask: async (_, turn) => replies[turn - 1] });
+  assert.match(run.error, /^loop at FILL 11 \/ FILL 12 \(same batch as turn 1\)$/);
+  assert.equal(run.turns.length, 2);
+  assert.equal(run.turns[1].loop, true);
+  assert.deepEqual(fills, [[11, 'example'], [12, 'alternate']]);
+});
+
+test('same operation and element with a different value is not treated as a repeated batch', async () => {
+  const { page, fills } = formForLoopTests();
+  const run = await runHarness({ page, maxTurns: 2, ask: async (_, turn) => 'FILL 11 variant-' + turn });
+  assert.equal(run.turns.some((turn) => turn.loop), false);
+  assert.deepEqual(fills, [[11, 'variant-1'], [11, 'variant-2']]);
+});
+
+test('the same action number on changed visible controls is allowed', async () => {
+  let state = 0;
+  const page = {
+    evaluate: async () => ({ url: 'mock://register', title: state === 2 ? 'Account created' : 'Register', text: '', elements: [
+      { n: 1, role: 'button', name: state ? 'Submit' : 'Next' },
+    ] }),
+    $: async () => ({ click: async () => { state++; } }),
+  };
+  const run = await runHarness({ page, maxTurns: 2, ask: async () => 'CLICK 1' });
+  assert.equal(run.confirmed, true);
+  assert.equal(state, 2);
+});

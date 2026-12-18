@@ -82,7 +82,11 @@ export function looksConfirmed(snap) {
 export async function snapshot(page) {
   return page.evaluate(() => {
     const vis = (e) => { try { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width > 2 && r.height > 2 && cs.visibility !== 'hidden' && cs.display !== 'none'; } catch { return false; } };
-    const name = (e) => String(e.labels && e.labels[0] ? e.labels[0].innerText : (e.innerText || e.value || e.getAttribute('aria-label') || e.name || e.id || '')).replace(/\s+/g, ' ').trim().slice(0, 60);
+    const clean = (value) => String(value || '').replace(/\s+/g, ' ').trim();
+    const labelOf = (e) => clean(e.getAttribute('aria-labelledby')?.trim().split(/\s+/)
+      .map((id) => document.getElementById(id)?.textContent || '').join(' '))
+      || clean(e.getAttribute('aria-label'))
+      || clean(Array.from(e.labels || [], (label) => label.innerText || label.textContent).join(' '));
     // The heading a control sits under: a page can carry two forms with the same field labels
     // (automationexercise.com/login has a Login form and a "New User Signup!" form on one page, and a
     // model filled the login fields on 18 Dec 2026). The nearest heading before the control tells them apart.
@@ -103,7 +107,13 @@ export async function snapshot(page) {
       e.setAttribute('data-arow-n', String(n));
       const tag = e.tagName.toLowerCase();
       const role = tag === 'a' ? 'link' : (tag === 'input' || tag === 'textarea' || tag === 'select') ? (e.type === 'submit' || e.type === 'button' ? 'button' : 'field') : 'button';
-      out.push({ n, role, name: name(e), value: e.value || '', section: sectionOf(e) });
+      const label = labelOf(e).slice(0, 80);
+      const placeholder = clean(e.getAttribute('placeholder')).slice(0, 100);
+      const inputType = tag === 'input' ? e.type : '';
+      const name = (label || clean(e.innerText) || (role === 'button' ? clean(e.value) : '') || clean(e.name) || clean(e.id) || placeholder).slice(0, 80);
+      // A filled value must not replace the element's label, and a password is never echoed as a value.
+      const value = inputType === 'password' && e.value ? '[filled]' : (e.value || '');
+      out.push({ n, role, name, label, placeholder, inputType, value, section: sectionOf(e) });
     });
     return { url: location.href, title: document.title, text: (document.body.innerText || '').replace(/\n{2,}/g, '\n').trim().slice(0, 1200), elements: out };
   });
@@ -115,7 +125,10 @@ export function buildPrompt(snap, goal = GOAL) {
   let section = null;
   for (const e of snap.elements) {
     if (e.section && e.section !== section) { lines.push('--- section: ' + e.section + ' ---'); section = e.section; }
-    lines.push('[' + e.n + '] ' + e.role + ' "' + e.name + '"' + (e.value ? ' = "' + e.value + '"' : ''));
+    const details = [e.placeholder && 'placeholder ' + JSON.stringify(e.placeholder), e.inputType && 'type ' + e.inputType].filter(Boolean);
+    lines.push('[' + e.n + '] ' + e.role + ' ' + JSON.stringify(e.label || e.name || '')
+      + (details.length ? ' (' + details.join(', ') + ')' : '')
+      + (e.value ? ' = ' + JSON.stringify(e.value) : ''));
   }
   return lines.join('\n');
 }
@@ -190,6 +203,7 @@ export async function runHarness(options) {
 
 async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = () => {} }, revision) {
   const turns = [];
+  const attempts = new Map();
   if (startUrl) await page.goto(startUrl, { waitUntil: 'domcontentloaded' });
   for (let turn = 1; turn <= maxTurns; turn++) {
     const snap = await snapshotRetry(page);
@@ -217,6 +231,19 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
       turns.push({ turn, reply, actions: [], applied: [], ok: false, error: 'the reply carried no CLICK or FILL action' });
       return { ok: false, done: false, turns, error: 'turn ' + turn + ': the reply carried no action', final: snap };
     }
+    // Values filled by the previous batch are expected to change. The same ordered batch against the
+    // same page text and controls is a loop, even if the model changed its separators or casing.
+    const pageKey = JSON.stringify([snap.url, snap.title, snap.text, snap.elements.map(
+      ({ n, role, name, label, placeholder, inputType, section }) => [n, role, name, label, placeholder, inputType, section],
+    )]);
+    const batchKey = JSON.stringify(parsed.actions.map(({ op, n, value }) => [op, n, value]));
+    const key = JSON.stringify([pageKey, batchKey]);
+    if (attempts.has(key)) {
+      const batch = parsed.actions.map(({ op, n }) => op.toUpperCase() + ' ' + n).join(' / ');
+      const error = 'loop at ' + batch + ' (same batch as turn ' + attempts.get(key) + ')';
+      turns.push({ turn, reply, actions: parsed.actions, applied: [], ok: false, loop: true, error });
+      return { ok: false, done: false, turns, error, final: snap };
+    }
     const run = await applyActions(parsed.actions, driverFor(page, snap, stale));
     // A click can start a navigation; let it land before the next read or the confirmation check.
     await settle(page);
@@ -241,6 +268,7 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
       }
       return { ok: false, done: false, turns, error: 'turn ' + turn + ': ' + failure, final: after };
     }
+    attempts.set(key, turn);
     if (parsed.done) {
       const after = await snapshotRetry(page);
       if (looksConfirmed(after)) return { ok: true, done: true, confirmed: true, turns, final: after };
