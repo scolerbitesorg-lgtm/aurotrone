@@ -87,8 +87,8 @@ export async function snapshot(page) {
 }
 
 /** The user message the model gets: the goal, the page text and the numbered elements. */
-export function buildPrompt(snap) {
-  const lines = ['GOAL: ' + GOAL, 'URL: ' + snap.url, 'TITLE: ' + snap.title, 'PAGE TEXT:', snap.text, 'ELEMENTS:'];
+export function buildPrompt(snap, goal = GOAL) {
+  const lines = ['GOAL: ' + goal, 'URL: ' + snap.url, 'TITLE: ' + snap.title, 'PAGE TEXT:', snap.text, 'ELEMENTS:'];
   for (const e of snap.elements) lines.push('[' + e.n + '] ' + e.role + ' "' + e.name + '"' + (e.value ? ' = "' + e.value + '"' : ''));
   return lines.join('\n');
 }
@@ -121,7 +121,7 @@ export function driverFor(page, snap) {
  * The loop. `ask(prompt)` returns the model's reply text. Every action in a reply is applied in order;
  * a reply that stops early ends the run with the failing action named. Returns a full trace.
  */
-export async function runHarness({ page, ask, maxTurns = 8, startUrl, log = () => {} }) {
+export async function runHarness({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = () => {} }) {
   const turns = [];
   if (startUrl) await page.goto(startUrl, { waitUntil: 'domcontentloaded' });
   for (let turn = 1; turn <= maxTurns; turn++) {
@@ -132,7 +132,7 @@ export async function runHarness({ page, ask, maxTurns = 8, startUrl, log = () =
       turns.push({ turn, reply: null, actions: [], applied: [], ok: true, done: true, confirmed: true, snap: { url: snap.url, title: snap.title } });
       return { ok: true, done: true, confirmed: true, turns, final: snap };
     }
-    const prompt = buildPrompt(snap);
+    const prompt = buildPrompt(snap, goal);
     const reply = await ask(prompt, turn);
     const parsed = parseActionReply(reply, snap.elements);
     log('turn ' + turn + ': reply ' + JSON.stringify(String(reply).slice(0, 200)));
@@ -204,9 +204,13 @@ if (import.meta.url === 'file://' + process.argv[1]) {
   const out = argOf('out', '');
   const repliesFile = argOf('replies', '');
   const modelUrl = argOf('model-url', '');
+  // --url drives a real page instead of the mock signup; --goal replaces the goal line the model is given.
+  const startUrlArg = argOf('url', '');
+  const goal = argOf('goal', GOAL);
+  const maxTurns = Number(argOf('max-turns', '8')) || 8;
   const exec = argOf('chrome', process.env.CHROME_PATH || '/usr/bin/google-chrome');
   const puppeteer = (await import('puppeteer-core')).default;
-  const site = await serveMock();
+  const site = startUrlArg ? { url: startUrlArg, close: async () => {} } : await serveMock();
   const browser = await puppeteer.launch({ executablePath: exec, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const page = await browser.newPage();
   let ask;
@@ -220,7 +224,7 @@ if (import.meta.url === 'file://' + process.argv[1]) {
     console.error('give --replies <file> (replay) or --model-url <llama-server chat/completions url>');
     process.exit(2);
   }
-  const run = await runHarness({ page, ask, startUrl: site.url, log: (m) => console.log(m) });
+  const run = await runHarness({ page, ask, startUrl: site.url, goal, maxTurns, log: (m) => console.log(m) });
   const summary = {
     ok: run.ok, done: run.done, confirmed: !!run.confirmed, error: run.error || null,
     finalTitle: run.final && run.final.title, finalUrl: run.final && run.final.url,
