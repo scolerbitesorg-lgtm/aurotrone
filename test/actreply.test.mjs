@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import { parseActionReply, applyActions, applyReply, describeActions, describeFailure, parseJsonCalls } from '../actreply.mjs';
-import { runHarness, buildPrompt } from '../browserharness.mjs';
+import { runHarness, buildPrompt, looksConfirmed } from '../browserharness.mjs';
 
 // The reply Qwen2.5-7B-Instruct actually sent on the mock signup form page, 18 Dec 2026.
 const REAL_MULTI = 'FILL 4 Aarav Malik / FILL 5 aarav@example.com / FILL 6 Rainbow123 / CLICK 7 Create account';
@@ -237,4 +237,46 @@ test('the prompt names the section a control sits under', () => {
   assert.equal(prompt.match(/--- section: Login ---/g).length, 1);
   assert.equal(prompt.match(/--- section: New User Signup! ---/g).length, 1);
   assert.ok(prompt.indexOf('--- section: New User Signup! ---') < prompt.indexOf('[3] field "Name"'));
+});
+
+// The submit navigated the page while the turn was still running: practice.expandtesting.com/register sent
+// the browser to /login and the run stopped with "Execution context was destroyed" (18 Dec 2026). The turn
+// ends there; the run takes a fresh snapshot of the new page and carries on.
+test('a page that navigates mid-turn does not end the run', async () => {
+  let state = 'form';
+  const values = {};
+  const url = () => (state === 'login' ? 'mock://login' : 'mock://register');
+  const elements = () => (state === 'form'
+    ? [{ n: 4, role: 'field', name: 'Username' }, { n: 5, role: 'field', name: 'Email' }, { n: 6, role: 'field', name: 'Password' }, { n: 7, role: 'button', name: 'Register' }]
+    : [{ n: 1, role: 'field', name: 'Username' }, { n: 2, role: 'field', name: 'Password' }, { n: 3, role: 'button', name: 'Login' }]);
+  const fakePage = {
+    evaluate: async () => ({ url: url(), title: state === 'done' ? 'Account created' : 'Register', text: state, elements: elements() }),
+    $: async (sel) => {
+      const n = Number(/\[data-arow-n="(\d+)"\]/.exec(sel)[1]);
+      return {
+        click: async () => { if (n === 3 && state === 'login') state = 'done'; },
+        evaluate: async () => {
+          if (n === 6 && state === 'form') { state = 'login'; throw new Error('Execution context was destroyed, most likely because of a navigation.'); }
+          return String(values[n] ?? '');
+        },
+        type: async (v) => { values[n] = v; },
+      };
+    },
+  };
+  const replies = ['FILL 4 aaravtest / FILL 5 testbdd@gmail.com / FILL 6 Rainbow123 / CLICK 7', 'FILL 1 aaravtest / FILL 2 Rainbow123 / CLICK 3'];
+  let i = 0;
+  const run = await runHarness({ page: fakePage, ask: async () => replies[i++] });
+  assert.equal(run.ok, true, 'the run carried on past the navigation');
+  assert.equal(run.done, true);
+  assert.equal(run.turns.length, 3, 'turn 1 (cut by the navigation) + turn 2 + the confirmation read');
+  assert.equal(run.turns[0].navigated, true, 'the cut turn is marked as a navigation');
+  assert.equal(run.final.title, 'Account created');
+});
+
+// A real site words its finish line differently: OWASP Juice Shop answers a good registration with
+// "Registration completed successfully. You can now log in." (18 Dec 2026 target list).
+test('a registration confirmation counts as done too', () => {
+  assert.equal(looksConfirmed({ title: '', text: 'Registration completed successfully. You can now log in.' }), true);
+  assert.equal(looksConfirmed({ title: 'User Registered Successfully', text: '' }), true);
+  assert.equal(looksConfirmed({ title: '', text: 'Registration form' }), false);
 });

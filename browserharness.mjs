@@ -48,14 +48,14 @@ document.getElementById('f-create').addEventListener('click', () => {
 
 // The exact instruction the 18 Dec selection runs gave the model, with the FILL placeholder made explicit:
 // the old line said "FILL n text", and a model copied "text" into the field (18 Dec 2026 real-site run).
-export const SYSTEM_PROMPT = 'Reply with exactly one action line: CLICK n or FILL n <value>. In FILL n <value>, <value> is exactly the text to type into the field: the word "text" is not part of it.';
+export const SYSTEM_PROMPT = 'Reply with exactly one action line: CLICK n or FILL n <value>. In FILL n <value>, <value> is exactly the text to type into the field: the word "text" is not part of it. Fill every required field of a form before clicking its submit button, including the field labelled Email.';
 export const GOAL = 'Create a new account. Name Aarav Malik, email aarav@example.com, password Rainbow123.';
 
 // The page itself is the finish line. The mock signup answers a good form with "Account created -
 // Reference AC-4821", and a model that got there has finished the job whether or not it also said DONE.
 // Scoring the DONE word alone marked Qwen2.5-Coder-7B-Instruct as a failure on 18 Dec 2026 after it had
 // created the account in turn 2, which is a bug in this harness, not in the model.
-export const CONFIRMED = /account created|reference\s+[A-Z]{2}-?\d{3,}/i;
+export const CONFIRMED = /account created|registration (?:completed|successful|success)|user registered successfully|reference\s+[A-Z]{2}-?\d{3,}/i;
 
 /** Does this page say the job is done? Title or body text, the same page the model was shown. */
 export function looksConfirmed(snap) {
@@ -205,7 +205,18 @@ export async function runHarness({ page, ask, maxTurns = 8, startUrl, goal = GOA
     log('  applied ' + run.applied.length + '/' + parsed.actions.length + (run.ok ? '' : ' - ' + describeFailure(run)));
     if (!run.ok) {
       const after = await snapshotRetry(page);
-      return { ok: false, done: false, turns, error: 'turn ' + turn + ': ' + describeFailure(run), final: after };
+      // A page that navigated under the turn is not a failure: the elements the model was shown belong to
+      // the old document. The run takes a fresh snapshot and carries on from the new page. On
+      // practice.expandtesting.com/register the submit navigated to /login mid-turn and the run stopped
+      // with "Execution context was destroyed" (18 Dec 2026) while the page was perfectly usable.
+      const failure = describeFailure(run);
+      const navigated = after.url !== snap.url;
+      if (navigated || TRANSIENT.test(failure)) {
+        turns[turns.length - 1].navigated = true;
+        log('  the page navigated mid-turn (' + snap.url + ' -> ' + after.url + '); continuing from the new page');
+        continue;
+      }
+      return { ok: false, done: false, turns, error: 'turn ' + turn + ': ' + failure, final: after };
     }
     if (parsed.done) { const after = await snapshotRetry(page); return { ok: true, done: true, turns, final: after }; }
   }
