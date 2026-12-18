@@ -120,7 +120,7 @@ export async function snapshot(page) {
     });
     const forms = [];
     const controlNames = (e) => [labelOf(e), clean(e.innerText), clean(e.value)].filter(Boolean);
-    for (const form of document.forms) {
+    for (const [formIndex, form] of Array.from(document.forms).entries()) {
       const members = [...new Set([...form.elements, ...form.querySelectorAll('[role="button"]')])].filter(vis);
       const buttons = members.flatMap((e) => {
         if (!e.matches('button,input[type="submit"],input[type="image"],input[type="button"],[role="button"]')) return [];
@@ -130,14 +130,16 @@ export async function snapshot(page) {
         return submitLabel ? [{ submitLabel, labels: names, n: Number(e.getAttribute('data-arow-n')) }] : [];
       });
       if (!buttons.length) continue;
-      const required = [], radios = new Map();
+      const required = [], invalid = [], radios = new Map();
       for (const e of members) {
-        if (!e.matches('input,select,textarea') || e.form !== form || /^(?:hidden|button|submit|image|reset|checkbox)$/.test(e.type)) continue;
+        if (!e.matches('input,select,textarea') || e.form !== form || /^(?:hidden|button|submit|image|reset)$/.test(e.type)) continue;
         const label = labelOf(e);
         const heading = clean(e.closest('fieldset')?.querySelector(':scope > legend')?.textContent);
         const isRequired = e.required || label.includes('*') || Array.from(e.labels || []).some((item) => clean(item.textContent).includes('*'))
           || (e.type === 'radio' && heading.includes('*'));
         const name = label || e.name || e.id || 'field ' + e.getAttribute('data-arow-n');
+        if ((e.willValidate && !e.validity.valid) || e.getAttribute('aria-invalid') === 'true') invalid.push(name);
+        if (e.type === 'checkbox') continue;
         if (e.type === 'radio') {
           const key = e.name || e;
           const group = radios.get(key) || { name: heading || e.name || name, required: false, filled: false };
@@ -147,7 +149,9 @@ export async function snapshot(page) {
         } else if (isRequired) required.push({ name, filled: String(e.value ?? '').trim().length > 0 });
       }
       for (const group of radios.values()) if (group.required) required.push({ name: group.name, filled: group.filled });
-      forms.push({ buttons, requiredTotal: required.length, requiredFilled: required.filter((item) => item.filled).length, missing: required.filter((item) => !item.filled).map((item) => item.name) });
+      const validationAlert = Array.from(form.querySelectorAll('[role="alert"], .invalid-feedback, .field-validation-error')).some((e) => vis(e) && /\b(?:required|invalid|format|validation|must|missing)\b/i.test(e.textContent || ''));
+      forms.push({ id: form.id || 'form-' + formIndex, buttons, requiredTotal: required.length, requiredFilled: required.filter((item) => item.filled).length,
+        missing: required.filter((item) => !item.filled).map((item) => item.name), invalid, validationAlert });
     }
     return { url: location.href, title: document.title, text: (document.body.innerText || '').replace(/\n{2,}/g, '\n').trim().slice(0, 1200), elements: out, forms };
   });
@@ -393,6 +397,7 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
   const turns = [];
   const attempts = new Map();
   const progress = [];
+  const recoveredValidations = new Set();
   const stats = (snap, form = finalForm(snap, noSubmitAllow)) => ({ url: snap.url, requiredFilled: form?.requiredFilled ?? 0, requiredTotal: form?.requiredTotal ?? 0 });
   const ready = (snap, form, turn) => {
     if (!noSubmit || !form?.requiredTotal || form.missing.length) return null;
@@ -428,7 +433,9 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
     const snap = await read();
     const form = finalForm(snap, noSubmitAllow);
     const current = stats(snap, form);
-    const record = (entry) => turns.push({ ...current, ...entry });
+    const prior = turns.at(-1);
+    let recovery;
+    const record = (entry) => turns.push({ ...current, ...(recovery && { validationRecovery: recovery }), ...entry });
     const pageRevision = revision();
     const blocked = ads?.blockedMain();
     const stale = () => revision() !== pageRevision || ads?.blockedMain() !== blocked;
@@ -440,6 +447,20 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
     }
     const complete = ready(snap, form, turn);
     if (complete) return complete;
+    if (!noSubmit && prior?.submittedForm && prior.url === snap.url) {
+      const rejected = (snap.forms || []).find((item) => item.id === prior.submittedForm.id);
+      const fields = [...new Set([...(rejected?.missing || []), ...(rejected?.invalid || [])])].sort();
+      if (fields.length || rejected?.validationAlert) {
+        const validationKey = JSON.stringify([snap.url, prior.submittedForm.id, fields, !!rejected?.validationAlert]);
+        if (!recoveredValidations.has(validationKey)) {
+          recoveredValidations.add(validationKey);
+          attempts.clear();
+          progress.length = 0;
+          recovery = { fields, note: 'submit validation failed; allowing one correction turn' };
+          log('  ' + recovery.note + (fields.length ? ': ' + fields.join(', ') : ''));
+        }
+      }
+    }
     const [twoBack, previous] = progress.slice(-2);
     if (twoBack && previous && twoBack.url === current.url && previous.url !== current.url
       && current.requiredFilled <= twoBack.requiredFilled && previous.requiredFilled <= twoBack.requiredFilled) {
@@ -453,8 +474,9 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
       record({ turn, reply: null, actions: [], applied: [], ok: false, error });
       return { ok: false, done: false, turns, error, final: snap };
     }
-    const prior = turns.at(-1);
-    const prompt = buildPrompt(snap, goal) + (prior?.blockedSubmit ? '\nThe previous submit click was blocked intentionally. Do not retry it. Fill any remaining fields.' : '');
+    const validationHint = recovery ? '\nThe last submission did not pass validation. Correct the missing or invalid fields before submitting again.'
+      + (recovery.fields.length ? ' Fields: ' + recovery.fields.map((field) => JSON.stringify(field)).join(', ') : '') : '';
+    const prompt = buildPrompt(snap, goal) + validationHint + (prior?.blockedSubmit ? '\nThe previous submit click was blocked intentionally. Do not retry it. Fill any remaining fields.' : '');
     const reply = await ask(prompt, turn);
     if (stale()) {
       record({ turn, reply, actions: [], applied: [], navigated: true, ok: false, error: 'page changed while waiting for reply' });
@@ -484,12 +506,14 @@ async function runTurns({ page, ask, maxTurns = 8, startUrl, goal = GOAL, log = 
       return { ok: false, done: false, turns, error, final: snap };
     }
     const run = await applyActions(parsed.actions, driverFor(page, snap, stale, noSubmit, noSubmitAllow));
+    const submitClick = run.applied.find(({ action }) => action.op === 'click' && (snap.forms || []).some((form) => form.buttons.some(({ n }) => n === action.n)));
+    const submittedForm = submitClick && (snap.forms || []).find((form) => form.buttons.some(({ n }) => n === submitClick.action.n));
     // A click can start a navigation; let it land before the next read or the confirmation check.
     await settle(page);
     record({
       turn, reply, actions: parsed.actions, applied: run.applied, skipped: run.skipped,
       ok: run.ok, error: run.ok ? null : describeFailure(run), failed: run.failed || null,
-      multi: parsed.actions.length > 1,
+      multi: parsed.actions.length > 1, ...(submittedForm && { submittedForm: { id: submittedForm.id, element: submitClick.action.n } }),
     });
     for (const skip of run.skipped) log('  ' + skip.note);
     log('  applied ' + run.applied.length + '/' + parsed.actions.length + (run.ok ? '' : ' - ' + describeFailure(run)));
@@ -605,7 +629,7 @@ if (import.meta.url === 'file://' + process.argv[1]) {
   const summary = {
     ok: run.ok, done: run.done, confirmed: !!run.confirmed, blockedSubmit: !!run.blockedSubmit, preSubmitComplete: !!run.preSubmitComplete, submitLabel: run.submitLabel || null, note: run.note || null, error: run.error || null,
     finalTitle: run.final && run.final.title, finalUrl: run.final && run.final.url,
-    turns: run.turns.map((t) => ({ turn: t.turn, url: t.url, requiredFilled: t.requiredFilled, requiredTotal: t.requiredTotal, submitLabel: t.submitLabel || null, note: t.note || null, preSubmitComplete: !!t.preSubmitComplete, actions: t.actions.length, applied: t.applied.length, skipped: (t.skipped || []).map(({ note }) => note), ok: t.ok, error: t.error || null, blockedSubmit: !!t.blockedSubmit, plan: describeActions(t.actions) })),
+    turns: run.turns.map((t) => ({ turn: t.turn, url: t.url, requiredFilled: t.requiredFilled, requiredTotal: t.requiredTotal, validationRecovery: t.validationRecovery || null, submitLabel: t.submitLabel || null, note: t.note || null, preSubmitComplete: !!t.preSubmitComplete, actions: t.actions.length, applied: t.applied.length, skipped: (t.skipped || []).map(({ note }) => note), ok: t.ok, error: t.error || null, blockedSubmit: !!t.blockedSubmit, plan: describeActions(t.actions) })),
   };
   console.log(JSON.stringify(summary, null, 2));
   if (out) fs.writeFileSync(out, JSON.stringify({ ...summary, trace: run.turns }, null, 2));

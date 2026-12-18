@@ -682,3 +682,46 @@ test('revisiting a page with more required fields filled is not classified as a 
   assert.equal(run.turns.at(-1).requiredFilled, 1);
   assert.doesNotMatch(run.error, /bouncing/);
 });
+
+function validationFixture({ missing = true, invalid = false } = {}) {
+  let gaveValidZip = false, confirmed = false, clicks = 0;
+  const page = {
+    evaluate: async () => ({ title: confirmed ? 'Account created' : 'Register', url: 'mock://register', text: '', elements: [{ n: 1, role: 'text' }, { n: 2, role: 'button' }], forms: [{
+      id: 'registration', buttons: [{ n: 2, submitLabel: 'Create Account', labels: ['Create Account'] }], requiredTotal: 1,
+      requiredFilled: gaveValidZip || !missing ? 1 : 0, missing: !gaveValidZip && missing ? ['ZIP code'] : [], invalid: !gaveValidZip && invalid ? ['ZIP code'] : [],
+    }] }),
+    $: async (selector) => ({
+      click: async () => { if (selector.includes('2')) { clicks++; confirmed = gaveValidZip; } },
+      evaluate: async (fn) => fn === inspectControl ? { kind: 'text' } : gaveValidZip ? '00000' : '',
+      type: async () => { gaveValidZip = true; },
+    }),
+  };
+  return { page, clicks: () => clicks };
+}
+
+test('validation after a submit gives one correction turn and identifies a missing required field', async () => {
+  const { page, clicks } = validationFixture();
+  const run = await runHarness({ page, maxTurns: 3, ask: async (prompt, turn) => {
+    if (turn === 2) assert.match(prompt, /last submission did not pass validation.*ZIP code/);
+    return turn <= 2 ? 'CLICK 2' : 'FILL 1 00000 / CLICK 2';
+  } });
+  assert.equal(run.confirmed, true);
+  assert.equal(clicks(), 3);
+  assert.deepEqual(run.turns[1].validationRecovery.fields, ['ZIP code']);
+  assert.equal(run.turns[2].validationRecovery, undefined);
+});
+
+test('repeating the same invalid submit still stops after its extra correction turn', async () => {
+  const { page, clicks } = validationFixture({ missing: false, invalid: true });
+  const run = await runHarness({ page, maxTurns: 8, ask: async () => 'CLICK 2' });
+  assert.equal(clicks(), 2);
+  assert.match(run.error, /^loop at CLICK 2/);
+  assert.equal(run.turns.filter((turn) => turn.validationRecovery).length, 1);
+});
+
+test('a click with neither a missing field nor a validation error does not reset the loop', async () => {
+  const { page, clicks } = validationFixture({ missing: false, invalid: false });
+  const run = await runHarness({ page, maxTurns: 8, ask: async () => 'CLICK 2' });
+  assert.equal(clicks(), 1);
+  assert.match(run.error, /^loop at CLICK 2/);
+});

@@ -17,3 +17,5 @@ If the model still tries to fill a locked control, the turn records `skipped dis
 In `--no-submit` mode, a recognizable final form with every required field filled can finish with `preSubmitComplete: true`, `confirmed: false`, and `form complete, submit blocked`. This counts filled required controls (including a prefilled disabled field or a checked radio in a required group); it does not prove server-side validation or account creation. Checkbox groups are not counted. Do not count intermediate forms: identify their submit label in `--no-submit-allow` (for example, `--no-submit-allow "Signup"`).
 
 Turn records include the page URL and counts of detected required fields. The harness stops when it bounces back to the first of two pages without an increase in the number of completed required fields.
+
+When a submit click leaves the same form on the page with missing or invalid controls, the harness resets loop detection once for that validation state and tells the model which fields to fix. This does not increase the run's turn limit. Repeating the same rejected batch again can still stop as a loop.
