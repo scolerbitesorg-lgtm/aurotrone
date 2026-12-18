@@ -21,6 +21,12 @@ const START = /\b(CLICK|FILL|TYPE)\s*\[?\s*(\d+)\s*\]?/gi;
 // models actually used. A second action written on the same line ("FILL 5 x CLICK 7") is split by START.
 const SEP = /\s*(?:\r?\n|\s\/\s|\s\|\s)\s*/;
 
+// A comma before the next action is a separator too: Qwen2.5-7B-Instruct wrote
+// "FILL 4 Aarav Malik, FILL 5 aarav@example.com, ..." on the mock signup (18 Dec 2026), and a harness that
+// does not split it turns the whole list into one wrong value. Only a comma that is followed by another
+// action counts, so a value that itself carries a comma ("Malik, Aarav") is left whole.
+const COMMA_BEFORE_ACTION = /,\s*(?=(?:CLICK|FILL|TYPE)\s*\[?\s*\d)/gi;
+
 const cleanValue = (s) => String(s)
   .replace(/^\s*[-*]\s*/, '')                 // a bullet the model added
   .replace(/^["'`]|["'`]$/g, '')              // wrapping quotes around the whole value
@@ -36,6 +42,7 @@ export function parseActionReply(text) {
   const body = String(text ?? '')
     .replace(/```[a-z]*\n?/gi, '')            // a fenced block around the reply
     .replace(/<\/?think>/gi, '')
+    .replace(COMMA_BEFORE_ACTION, '\n')       // "FILL 4 x, FILL 5 y" is two actions
     .trim();
   const actions = [];
   const unknown = [];

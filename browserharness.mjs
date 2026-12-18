@@ -50,6 +50,18 @@ document.getElementById('f-create').addEventListener('click', () => {
 export const SYSTEM_PROMPT = 'Reply with exactly one action line: CLICK n or FILL n text.';
 export const GOAL = 'Create a new account. Name Aarav Malik, email aarav@example.com, password Rainbow123.';
 
+// The page itself is the finish line. The mock signup answers a good form with "Account created -
+// Reference AC-4821", and a model that got there has finished the job whether or not it also said DONE.
+// Scoring the DONE word alone marked Qwen2.5-Coder-7B-Instruct as a failure on 18 Dec 2026 after it had
+// created the account in turn 2, which is a bug in this harness, not in the model.
+export const CONFIRMED = /account created|reference\s+[A-Z]{2}-?\d{3,}/i;
+
+/** Does this page say the job is done? Title or body text, the same page the model was shown. */
+export function looksConfirmed(snap) {
+  if (!snap) return false;
+  return CONFIRMED.test(String(snap.title || '')) || CONFIRMED.test(String(snap.text || ''));
+}
+
 /**
  * Number what can be acted on right now: links, buttons, inputs, textareas and selects that are visible.
  * The number is also written onto the element as data-arow-n, so an action can be applied to exactly the
@@ -114,6 +126,12 @@ export async function runHarness({ page, ask, maxTurns = 8, startUrl, log = () =
   if (startUrl) await page.goto(startUrl, { waitUntil: 'domcontentloaded' });
   for (let turn = 1; turn <= maxTurns; turn++) {
     const snap = await snapshot(page);
+    // A confirmation page ends the run as a success before the model is asked anything: the job is done,
+    // and asking again only invites it to wander back into the form.
+    if (looksConfirmed(snap)) {
+      turns.push({ turn, reply: null, actions: [], applied: [], ok: true, done: true, confirmed: true, snap: { url: snap.url, title: snap.title } });
+      return { ok: true, done: true, confirmed: true, turns, final: snap };
+    }
     const prompt = buildPrompt(snap);
     const reply = await ask(prompt, turn);
     const parsed = parseActionReply(reply);
@@ -204,7 +222,7 @@ if (import.meta.url === 'file://' + process.argv[1]) {
   }
   const run = await runHarness({ page, ask, startUrl: site.url, log: (m) => console.log(m) });
   const summary = {
-    ok: run.ok, done: run.done, error: run.error || null,
+    ok: run.ok, done: run.done, confirmed: !!run.confirmed, error: run.error || null,
     finalTitle: run.final && run.final.title, finalUrl: run.final && run.final.url,
     turns: run.turns.map((t) => ({ turn: t.turn, actions: t.actions.length, applied: t.applied.length, ok: t.ok, error: t.error || null, plan: describeActions(t.actions) })),
   };
@@ -212,5 +230,5 @@ if (import.meta.url === 'file://' + process.argv[1]) {
   if (out) fs.writeFileSync(out, JSON.stringify({ ...summary, trace: run.turns }, null, 2));
   await browser.close();
   await site.close();
-  process.exit(run.ok && /Account created/.test(summary.finalTitle || '') ? 0 : 1);
+  process.exit(run.ok ? 0 : 1);
 }

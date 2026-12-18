@@ -132,3 +132,48 @@ test('the prompt shows the model the same numbers the applier uses', () => {
   assert.match(buildPrompt(snap), /\[4\] field "Full name"/);
   assert.equal(describeActions(parseActionReply(REAL_MULTI).actions).split(' -> ').length, 4);
 });
+
+test('a comma before the next action is a separator too', () => {
+  const p = parseActionReply('FILL 4 Aarav Malik, FILL 5 aarav@example.com, FILL 6 Rainbow123, CLICK 7');
+  assert.deepEqual(p.actions.map((a) => [a.op, a.n]), [['fill', 4], ['fill', 5], ['fill', 6], ['click', 7]]);
+  assert.deepEqual(p.actions.map((a) => a.value), ['Aarav Malik', 'aarav@example.com', 'Rainbow123', null]);
+});
+
+test('a comma inside a value is not a separator', () => {
+  const p = parseActionReply('FILL 4 Malik, Aarav');
+  assert.deepEqual(p.actions.map((a) => [a.op, a.n, a.value]), [['fill', 4, 'Malik, Aarav']]);
+});
+
+test('a confirmation page is success even when the model never says DONE', async () => {
+  // The same fake page as above, except the model keeps clicking after the account exists: the page says
+  // "Account created - Reference AC-4821", so the run is done and no DONE word is needed.
+  let state = 'landing';
+  const values = {};
+  const nav = [{ n: 1, role: 'link', name: 'Sign up now' }, { n: 2, role: 'link', name: 'Read the docs' }, { n: 3, role: 'link', name: 'See pricing' }];
+  const elements = () => (state === 'form'
+    ? [...nav, { n: 4, role: 'field', name: 'Full name' }, { n: 5, role: 'field', name: 'Email' }, { n: 6, role: 'field', name: 'Password' }, { n: 7, role: 'button', name: 'Create account' }]
+    : nav);
+  const fakePage = {
+    evaluate: async () => ({
+      url: 'mock://acme',
+      title: state === 'done' ? 'Account created' : 'Acme Demo Signup',
+      text: state === 'done' ? 'Account created - Reference AC-4821' : state,
+      elements: elements(),
+    }),
+    $: async (sel) => {
+      const n = Number(/\[data-arow-n="(\d+)"\]/.exec(sel)[1]);
+      return {
+        click: async () => { if (n === 1) state = 'form'; if (n === 7 && Object.keys(values).length === 3) state = 'done'; },
+        evaluate: async () => String(values[n] ?? ''),
+        type: async (v) => { values[n] = v; },
+      };
+    },
+  };
+  const replies = ['CLICK 1', REAL_MULTI, 'CLICK 1', 'CLICK 1'];
+  let i = 0;
+  const run = await runHarness({ page: fakePage, ask: async () => replies[i++] });
+  assert.equal(run.ok, true);
+  assert.equal(run.confirmed, true);
+  assert.equal(run.turns.length, 3, 'two action turns, then the confirmation turn that ends it');
+  assert.equal(i, 2, 'the model was never asked again after the confirmation page appeared');
+});
