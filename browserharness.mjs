@@ -1,0 +1,209 @@
+// browserharness.mjs - drive a local model through a real browser, one reply at a time.
+//
+// The harness owns the loop: read the page, number what can be acted on, ask the model for the next
+// action(s), apply every action in the reply in order (actreply.mjs), then read the page again. It is the
+// same protocol the model-selection runs used on 18 Dec 2026 (a numbered element list, CLICK n / FILL n
+// value / DONE), with one difference: a reply that carries several actions is applied whole instead of
+// being cut to its first line.
+//
+// Run it against a real model:
+//   node browserharness.mjs --model-url http://127.0.0.1:8080/v1/chat/completions --out run.json
+// Replay replies captured from a run (same harness, no model call):
+//   node browserharness.mjs --replies replies.jsonl --out run.json
+// The mock site is served from memory on 127.0.0.1, so the run needs no network and no account.
+
+import http from 'node:http';
+import fs from 'node:fs';
+import { parseActionReply, applyActions, describeActions, describeFailure } from './actreply.mjs';
+
+// The mock signup the model-selection runs used: a landing screen, a form, a confirmation. The three nav
+// links stay visible, which is why the form's fields are elements 4-6 and the button is 7 - the same
+// numbering Qwen2.5-7B answered with.
+export const MOCK_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>Acme Demo Signup</title></head>
+<body>
+<nav><a href="#" id="nav-signup">Sign up now</a> <a href="#" id="nav-docs">Read the docs</a> <a href="#" id="nav-pricing">See pricing</a></nav>
+<section id="landing"><h1>Acme Demo Signup</h1><p>Start your free account in a minute.</p></section>
+<section id="form" hidden><h1>Create your account</h1>
+  <label for="f-name">Full name</label><input id="f-name" name="name">
+  <label for="f-email">Email</label><input id="f-email" name="email" type="email">
+  <label for="f-password">Password</label><input id="f-password" name="password" type="password">
+  <button id="f-create" type="button">Create account</button>
+</section>
+<section id="done" hidden><h1>Account created - Reference AC-4821</h1></section>
+<script>
+document.getElementById('nav-signup').addEventListener('click', (e) => {
+  e.preventDefault();
+  document.getElementById('landing').hidden = true;
+  document.getElementById('form').hidden = false;
+});
+document.getElementById('f-create').addEventListener('click', () => {
+  const v = (id) => document.getElementById(id).value.trim();
+  if (!v('f-name') || !v('f-email') || !v('f-password')) { document.title = 'Acme Demo Signup - fill every field'; return; }
+  document.getElementById('form').hidden = true;
+  document.getElementById('done').hidden = false;
+  document.title = 'Account created';
+});
+</script>
+</body></html>`;
+
+export const SYSTEM_PROMPT = 'Reply with exactly one action line: CLICK n or FILL n text, or DONE.';
+export const GOAL = 'Create a new account. Name Aarav Malik, email aarav@example.com, password Rainbow123.';
+
+/**
+ * Number what can be acted on right now: links, buttons, inputs, textareas and selects that are visible.
+ * The number is also written onto the element as data-arow-n, so an action can be applied to exactly the
+ * element the model was shown - not to whatever a selector happens to match later.
+ */
+export async function snapshot(page) {
+  return page.evaluate(() => {
+    const vis = (e) => { try { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width > 2 && r.height > 2 && cs.visibility !== 'hidden' && cs.display !== 'none'; } catch { return false; } };
+    const name = (e) => String(e.labels && e.labels[0] ? e.labels[0].innerText : (e.innerText || e.value || e.getAttribute('aria-label') || e.name || e.id || '')).replace(/\s+/g, ' ').trim().slice(0, 60);
+    document.querySelectorAll('[data-arow-n]').forEach((e) => e.removeAttribute('data-arow-n'));
+    const sel = 'a[href], button, input:not([type=hidden]), textarea, select, [role=button]';
+    const els = [...document.querySelectorAll(sel)].filter(vis);
+    const out = [];
+    els.forEach((e, i) => {
+      const n = i + 1;
+      e.setAttribute('data-arow-n', String(n));
+      const tag = e.tagName.toLowerCase();
+      const role = tag === 'a' ? 'link' : (tag === 'input' || tag === 'textarea' || tag === 'select') ? (e.type === 'submit' || e.type === 'button' ? 'button' : 'field') : 'button';
+      out.push({ n, role, name: name(e), value: e.value || '' });
+    });
+    return { url: location.href, title: document.title, text: (document.body.innerText || '').replace(/\n{2,}/g, '\n').trim().slice(0, 1200), elements: out };
+  });
+}
+
+/** The user message the model gets: the goal, the page text and the numbered elements. */
+export function buildPrompt(snap) {
+  const lines = ['GOAL: ' + GOAL, 'URL: ' + snap.url, 'TITLE: ' + snap.title, 'PAGE TEXT:', snap.text, 'ELEMENTS:'];
+  for (const e of snap.elements) lines.push('[' + e.n + '] ' + e.role + ' "' + e.name + '"' + (e.value ? ' = "' + e.value + '"' : ''));
+  return lines.join('\n');
+}
+
+/** A browser driver over the numbered elements: what actreply's applyActions calls. */
+export function driverFor(page, snap) {
+  const byN = new Map(snap.elements.map((e) => [e.n, e]));
+  const handle = (n) => page.$('[data-arow-n="' + n + '"]');
+  return {
+    resolve: async (n) => {
+      if (!byN.has(n)) return null;
+      const el = await handle(n);
+      return el || null;
+    },
+    click: async (el) => { try { await el.click(); await page.evaluate(() => new Promise((r) => setTimeout(r, 120))); return { ok: true }; } catch (e) { return { ok: false, why: String(e.message || e).slice(0, 160) }; } },
+    fill: async (el, value) => {
+      try {
+        await el.click({ clickCount: 3 }).catch(() => {});
+        await el.evaluate((node) => { try { node.value = ''; } catch {} });
+        await el.type(String(value), { delay: 12 });
+        const got = await el.evaluate((node) => String(node.value ?? ''));
+        if (got !== String(value)) return { ok: false, why: 'the field holds "' + got.slice(0, 40) + '" after typing' };
+        return { ok: true };
+      } catch (e) { return { ok: false, why: String(e.message || e).slice(0, 160) }; }
+    },
+  };
+}
+
+/**
+ * The loop. `ask(prompt)` returns the model's reply text. Every action in a reply is applied in order;
+ * a reply that stops early ends the run with the failing action named. Returns a full trace.
+ */
+export async function runHarness({ page, ask, maxTurns = 8, startUrl, log = () => {} }) {
+  const turns = [];
+  if (startUrl) await page.goto(startUrl, { waitUntil: 'domcontentloaded' });
+  for (let turn = 1; turn <= maxTurns; turn++) {
+    const snap = await snapshot(page);
+    const prompt = buildPrompt(snap);
+    const reply = await ask(prompt, turn);
+    const parsed = parseActionReply(reply);
+    log('turn ' + turn + ': reply ' + JSON.stringify(String(reply).slice(0, 200)));
+    if (parsed.done && !parsed.actions.length) {
+      turns.push({ turn, reply, actions: [], applied: [], ok: true, done: true, snap: { url: snap.url, title: snap.title } });
+      return { ok: true, done: true, turns, final: snap };
+    }
+    if (!parsed.actions.length) {
+      turns.push({ turn, reply, actions: [], applied: [], ok: false, error: 'the reply carried no CLICK or FILL action' });
+      return { ok: false, done: false, turns, error: 'turn ' + turn + ': the reply carried no action', final: snap };
+    }
+    const run = await applyActions(parsed.actions, driverFor(page, snap));
+    turns.push({
+      turn, reply, actions: parsed.actions, applied: run.applied,
+      ok: run.ok, error: run.ok ? null : describeFailure(run), failed: run.failed || null,
+      multi: parsed.actions.length > 1,
+    });
+    log('  applied ' + run.applied.length + '/' + parsed.actions.length + (run.ok ? '' : ' - ' + describeFailure(run)));
+    if (!run.ok) {
+      const after = await snapshot(page);
+      return { ok: false, done: false, turns, error: 'turn ' + turn + ': ' + describeFailure(run), final: after };
+    }
+    if (parsed.done) { const after = await snapshot(page); return { ok: true, done: true, turns, final: after }; }
+  }
+  const final = await snapshot(page);
+  return { ok: false, done: false, turns, error: 'the model did not reach DONE in ' + maxTurns + ' turns', final };
+}
+
+/** Ask a llama-server (OpenAI-compatible) for the next reply. Temperature 0: the same page gives the same answer. */
+export function llamaAsk({ url, system = SYSTEM_PROMPT, timeoutMs = 120000 }) {
+  return async (prompt) => {
+    const body = JSON.stringify({ messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }], max_tokens: 200, temperature: 0 });
+    const ac = new AbortController();
+    const t = setTimeout(() => ac.abort(), timeoutMs);
+    try {
+      const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: ac.signal });
+      const j = await r.json();
+      const c = j && j.choices && j.choices[0] && j.choices[0].message ? j.choices[0].message.content : '';
+      return String(c || '');
+    } finally { clearTimeout(t); }
+  };
+}
+
+/** Serve the mock site on 127.0.0.1 and return its URL plus a close(). */
+export function serveMock(html = MOCK_HTML) {
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(html);
+  });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      resolve({ url: 'http://127.0.0.1:' + port + '/', close: () => new Promise((r) => server.close(r)) });
+    });
+  });
+}
+
+// ---- CLI ----
+const argOf = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 ? process.argv[i + 1] : def; };
+const flag = (name) => process.argv.includes('--' + name);
+
+if (import.meta.url === 'file://' + process.argv[1]) {
+  const out = argOf('out', '');
+  const repliesFile = argOf('replies', '');
+  const modelUrl = argOf('model-url', '');
+  const exec = argOf('chrome', process.env.CHROME_PATH || '/usr/bin/google-chrome');
+  const puppeteer = (await import('puppeteer-core')).default;
+  const site = await serveMock();
+  const browser = await puppeteer.launch({ executablePath: exec, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  const page = await browser.newPage();
+  let ask;
+  if (repliesFile) {
+    const replies = fs.readFileSync(repliesFile, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => (l.startsWith('{') ? JSON.parse(l).reply : l));
+    let i = 0;
+    ask = async () => (i < replies.length ? replies[i++] : 'DONE');
+  } else if (modelUrl) {
+    ask = llamaAsk({ url: modelUrl });
+  } else {
+    console.error('give --replies <file> (replay) or --model-url <llama-server chat/completions url>');
+    process.exit(2);
+  }
+  const run = await runHarness({ page, ask, startUrl: site.url, log: (m) => console.log(m) });
+  const summary = {
+    ok: run.ok, done: run.done, error: run.error || null,
+    finalTitle: run.final && run.final.title, finalUrl: run.final && run.final.url,
+    turns: run.turns.map((t) => ({ turn: t.turn, actions: t.actions.length, applied: t.applied.length, ok: t.ok, error: t.error || null, plan: describeActions(t.actions) })),
+  };
+  console.log(JSON.stringify(summary, null, 2));
+  if (out) fs.writeFileSync(out, JSON.stringify({ ...summary, trace: run.turns }, null, 2));
+  await browser.close();
+  await site.close();
+  process.exit(run.ok && /Account created/.test(summary.finalTitle || '') ? 0 : 1);
+}

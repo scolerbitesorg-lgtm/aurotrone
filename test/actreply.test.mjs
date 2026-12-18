@@ -1,0 +1,134 @@
+// A reply with several actions is applied whole, in order; a reply with one action still works; an action
+// that cannot be applied stops the run and says which one it was. The parser and the applier are pure, so
+// all of this runs without a browser. The last test drives the real loop over a fake page.
+import { test } from 'node:test';
+import assert from 'node:assert';
+import { parseActionReply, applyActions, applyReply, describeActions, describeFailure } from '../actreply.mjs';
+import { runHarness, buildPrompt } from '../browserharness.mjs';
+
+// The reply Qwen2.5-7B-Instruct actually sent on the mock signup form page, 18 Dec 2026.
+const REAL_MULTI = 'FILL 4 Aarav Malik / FILL 5 aarav@example.com / FILL 6 Rainbow123 / CLICK 7 Create account';
+
+const page = (numbers) => {
+  const seen = [];
+  return {
+    seen,
+    exec: {
+      resolve: async (n) => (numbers.includes(n) ? { n } : null),
+      click: async (el) => { seen.push('click ' + el.n); return { ok: true }; },
+      fill: async (el, v) => { seen.push('fill ' + el.n + '=' + v); return { ok: true }; },
+    },
+  };
+};
+
+test('a multi-action reply keeps every action, in the order it was written', () => {
+  const p = parseActionReply(REAL_MULTI);
+  assert.deepEqual(p.actions.map((a) => [a.op, a.n]), [['fill', 4], ['fill', 5], ['fill', 6], ['click', 7]]);
+  assert.deepEqual(p.actions.map((a) => a.value), ['Aarav Malik', 'aarav@example.com', 'Rainbow123', null]);
+  assert.equal(p.actions[3].label, 'Create account', 'the words after a click number are the control label');
+  assert.equal(p.done, false);
+  assert.deepEqual(p.unknown, []);
+});
+
+test('a multi-action reply is applied whole, not cut to its first line', async () => {
+  const { exec, seen } = page([4, 5, 6, 7]);
+  const run = await applyReply(REAL_MULTI, exec);
+  assert.equal(run.ok, true);
+  assert.equal(run.applied.length, 4);
+  assert.deepEqual(seen, ['fill 4=Aarav Malik', 'fill 5=aarav@example.com', 'fill 6=Rainbow123', 'click 7']);
+});
+
+test('the one-action-per-line reply still works', async () => {
+  const { exec, seen } = page([1]);
+  const run = await applyReply('CLICK 1', exec);
+  assert.equal(run.ok, true);
+  assert.deepEqual(seen, ['click 1']);
+  assert.equal(parseActionReply('CLICK 1').actions.length, 1);
+});
+
+test('the bracketed number a model writes is read as the same element', () => {
+  assert.deepEqual(parseActionReply('CLICK [1]').actions.map((a) => [a.op, a.n]), [['click', 1]]);
+  assert.deepEqual(parseActionReply('FILL [6] Rainbow123').actions.map((a) => [a.op, a.n, a.value]), [['fill', 6, 'Rainbow123']]);
+});
+
+test('two actions on one line are two actions, not one value', () => {
+  const p = parseActionReply('FILL 5 aarav@example.com CLICK 7');
+  assert.deepEqual(p.actions.map((a) => [a.op, a.n, a.value]), [['fill', 5, 'aarav@example.com'], ['click', 7, null]]);
+});
+
+test('a wrong element number stops the run and names the action', async () => {
+  const { exec, seen } = page([4, 6, 7]);          // element 5 is not on the page
+  const run = await applyReply(REAL_MULTI, exec);
+  assert.equal(run.ok, false);
+  assert.equal(run.applied.length, 1, 'only the first action ran');
+  assert.equal(run.failed.index, 1);
+  assert.match(run.failed.error, /no element \[5\]/);
+  assert.match(describeFailure(run), /action 2 of 4 \(fill 5 aarav@example\.com\): no element \[5\]/);
+  assert.deepEqual(seen, ['fill 4=Aarav Malik'], 'nothing after the failure was applied');
+});
+
+test('a half-failing reply applies the first actions, then stops and reports how far it got', async () => {
+  const calls = [];
+  const exec = {
+    resolve: async (n) => (n === 7 ? null : { n }),
+    click: async (el) => { calls.push('click ' + el.n); return { ok: true }; },
+    fill: async (el, v) => {
+      calls.push('fill ' + el.n);
+      // the third field refuses the value, the way a page with a validation rule does
+      return el.n === 6 ? { ok: false, why: 'the field rejected "Rainbow123"' } : { ok: true };
+    },
+  };
+  const run = await applyReply(REAL_MULTI, exec);
+  assert.equal(run.ok, false);
+  assert.equal(run.applied.length, 2);
+  assert.equal(run.failed.index, 2);
+  assert.match(run.failed.error, /rejected "Rainbow123"/);
+  assert.deepEqual(calls, ['fill 4', 'fill 5', 'fill 6'], 'the click after the failure never ran');
+});
+
+test('a reply with no action is a refusal, not an empty success', async () => {
+  const { exec, seen } = page([1, 2, 3]);
+  const run = await applyReply('I think the page wants a name first.', exec);
+  assert.equal(run.ok, false);
+  assert.match(run.failed.error, /no CLICK or FILL action/);
+  assert.deepEqual(seen, []);
+});
+
+test('the loop applies a whole multi-action turn over a page it reads itself', async () => {
+  // A fake page with the mock signup's two states: three nav links, then the form's three fields and its
+  // button. snapshot() is the real one; only the DOM underneath is fake.
+  let state = 'landing';
+  const values = {};
+  const elements = () => (state === 'landing'
+    ? [{ n: 1, role: 'link', name: 'Sign up now' }, { n: 2, role: 'link', name: 'Read the docs' }, { n: 3, role: 'link', name: 'See pricing' }]
+    : [{ n: 1, role: 'link', name: 'Sign up now' }, { n: 2, role: 'link', name: 'Read the docs' }, { n: 3, role: 'link', name: 'See pricing' },
+      { n: 4, role: 'field', name: 'Full name' }, { n: 5, role: 'field', name: 'Email' }, { n: 6, role: 'field', name: 'Password' },
+      { n: 7, role: 'button', name: 'Create account' }]);
+  const fakePage = {
+    evaluate: async () => ({ url: 'mock://acme', title: state === 'done' ? 'Account created' : 'Acme Demo Signup', text: state, elements: elements() }),
+    $: async (sel) => {
+      const n = Number(/\[data-arow-n="(\d+)"\]/.exec(sel)[1]);
+      return {
+        click: async () => { if (n === 1) state = 'form'; if (n === 7 && Object.keys(values).length === 3) state = 'done'; },
+        evaluate: async () => String(values[n] ?? ''),
+        type: async (v) => { values[n] = v; },
+      };
+    },
+  };
+  const replies = ['CLICK 1', REAL_MULTI, 'DONE'];
+  let i = 0;
+  const run = await runHarness({ page: fakePage, ask: async () => replies[i++] });
+  assert.equal(run.ok, true);
+  assert.equal(run.done, true);
+  assert.equal(run.turns[1].actions.length, 4, 'the form turn carried four actions');
+  assert.equal(run.turns[1].applied.length, 4, 'all four were applied');
+  assert.equal(run.turns[1].multi, true);
+  assert.deepEqual(values, { 4: 'Aarav Malik', 5: 'aarav@example.com', 6: 'Rainbow123' });
+  assert.equal(run.final.title, 'Account created');
+});
+
+test('the prompt shows the model the same numbers the applier uses', () => {
+  const snap = { url: 'mock://acme', title: 't', text: 'page', elements: [{ n: 4, role: 'field', name: 'Full name', value: '' }] };
+  assert.match(buildPrompt(snap), /\[4\] field "Full name"/);
+  assert.equal(describeActions(parseActionReply(REAL_MULTI).actions).split(' -> ').length, 4);
+});
