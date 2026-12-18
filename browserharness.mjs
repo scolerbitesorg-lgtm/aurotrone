@@ -46,8 +46,9 @@ document.getElementById('f-create').addEventListener('click', () => {
 </script>
 </body></html>`;
 
-// The exact instruction the 18 Dec selection runs gave the model. The harness is what changed, not this line.
-export const SYSTEM_PROMPT = 'Reply with exactly one action line: CLICK n or FILL n text.';
+// The exact instruction the 18 Dec selection runs gave the model, with the FILL placeholder made explicit:
+// the old line said "FILL n text", and a model copied "text" into the field (18 Dec 2026 real-site run).
+export const SYSTEM_PROMPT = 'Reply with exactly one action line: CLICK n or FILL n <value>. In FILL n <value>, <value> is exactly the text to type into the field: the word "text" is not part of it.';
 export const GOAL = 'Create a new account. Name Aarav Malik, email aarav@example.com, password Rainbow123.';
 
 // The page itself is the finish line. The mock signup answers a good form with "Account created -
@@ -71,6 +72,17 @@ export async function snapshot(page) {
   return page.evaluate(() => {
     const vis = (e) => { try { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width > 2 && r.height > 2 && cs.visibility !== 'hidden' && cs.display !== 'none'; } catch { return false; } };
     const name = (e) => String(e.labels && e.labels[0] ? e.labels[0].innerText : (e.innerText || e.value || e.getAttribute('aria-label') || e.name || e.id || '')).replace(/\s+/g, ' ').trim().slice(0, 60);
+    // The heading a control sits under: a page can carry two forms with the same field labels
+    // (automationexercise.com/login has a Login form and a "New User Signup!" form on one page, and a
+    // model filled the login fields on 18 Dec 2026). The nearest heading before the control tells them apart.
+    const heads = [...document.querySelectorAll('h1, h2, h3, h4, h5, legend, [role=heading]')].filter(vis);
+    const sectionOf = (e) => {
+      let best = '';
+      for (const h of heads) {
+        if (h.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) best = String(h.innerText || h.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 50);
+      }
+      return best;
+    };
     document.querySelectorAll('[data-arow-n]').forEach((e) => e.removeAttribute('data-arow-n'));
     const sel = 'a[href], button, input:not([type=hidden]), textarea, select, [role=button]';
     const els = [...document.querySelectorAll(sel)].filter(vis);
@@ -80,7 +92,7 @@ export async function snapshot(page) {
       e.setAttribute('data-arow-n', String(n));
       const tag = e.tagName.toLowerCase();
       const role = tag === 'a' ? 'link' : (tag === 'input' || tag === 'textarea' || tag === 'select') ? (e.type === 'submit' || e.type === 'button' ? 'button' : 'field') : 'button';
-      out.push({ n, role, name: name(e), value: e.value || '' });
+      out.push({ n, role, name: name(e), value: e.value || '', section: sectionOf(e) });
     });
     return { url: location.href, title: document.title, text: (document.body.innerText || '').replace(/\n{2,}/g, '\n').trim().slice(0, 1200), elements: out };
   });
@@ -89,7 +101,11 @@ export async function snapshot(page) {
 /** The user message the model gets: the goal, the page text and the numbered elements. */
 export function buildPrompt(snap, goal = GOAL) {
   const lines = ['GOAL: ' + goal, 'URL: ' + snap.url, 'TITLE: ' + snap.title, 'PAGE TEXT:', snap.text, 'ELEMENTS:'];
-  for (const e of snap.elements) lines.push('[' + e.n + '] ' + e.role + ' "' + e.name + '"' + (e.value ? ' = "' + e.value + '"' : ''));
+  let section = null;
+  for (const e of snap.elements) {
+    if (e.section && e.section !== section) { lines.push('--- section: ' + e.section + ' ---'); section = e.section; }
+    lines.push('[' + e.n + '] ' + e.role + ' "' + e.name + '"' + (e.value ? ' = "' + e.value + '"' : ''));
+  }
   return lines.join('\n');
 }
 

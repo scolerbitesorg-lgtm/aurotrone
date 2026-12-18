@@ -211,3 +211,30 @@ test('a prose reply is still prose when it is not JSON', () => {
   assert.equal(parseJsonCalls('I would fill the name field first.', FORM_ELEMENTS), null);
   assert.equal(parseJsonCalls('CLICK 1', FORM_ELEMENTS), null);
 });
+
+// The old protocol line read "FILL n text". Qwen2.5-Coder-7B-Instruct copied the placeholder into the
+// field: on practice.expandtesting.com/register it typed "text aaravtest" (18 Dec 2026). The keyword is
+// dropped; a value that merely starts with those letters is left alone.
+test('the protocol keyword "text" is not part of the filled value', () => {
+  assert.equal(parseActionReply('FILL 11 text aaravtest').actions[0].value, 'aaravtest');
+  assert.equal(parseActionReply('FILL 12 TEXT Rainbow123').actions[0].value, 'Rainbow123');
+  assert.equal(parseActionReply('FILL 5 textbook').actions[0].value, 'textbook');
+  assert.equal(parseActionReply('FILL 5 text').actions[0].value, 'text', 'a bare keyword is still a value');
+});
+
+// A page can carry two forms with the same labels; the prompt names the heading each control sits under so
+// the model can pick the right one (automationexercise.com/login: Login vs "New User Signup!").
+test('the prompt names the section a control sits under', () => {
+  const prompt = buildPrompt({
+    url: 'https://example.test/login', title: 'Login', text: 'page',
+    elements: [
+      { n: 1, role: 'field', name: 'Email', value: '', section: 'Login' },
+      { n: 2, role: 'field', name: 'Password', value: '', section: 'Login' },
+      { n: 3, role: 'field', name: 'Name', value: '', section: 'New User Signup!' },
+      { n: 4, role: 'field', name: 'Email', value: '', section: 'New User Signup!' },
+    ],
+  });
+  assert.equal(prompt.match(/--- section: Login ---/g).length, 1);
+  assert.equal(prompt.match(/--- section: New User Signup! ---/g).length, 1);
+  assert.ok(prompt.indexOf('--- section: New User Signup! ---') < prompt.indexOf('[3] field "Name"'));
+});

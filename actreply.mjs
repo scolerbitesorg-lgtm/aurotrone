@@ -33,6 +33,13 @@ const cleanValue = (s) => String(s)
   .replace(/\s+/g, ' ')
   .trim();
 
+// The protocol line used to read "FILL n text", where "text" was a placeholder for the value. A model that
+// copied the pattern literally typed the word into the field: Qwen2.5-Coder-7B-Instruct filled the
+// practice.expandtesting.com register form with "text aaravtest" on 18 Dec 2026. The word is a protocol
+// keyword, never part of a value, so it is dropped when a value follows it.
+const KEYWORD_PREFIX = /^(?:text|value)\s+(?=\S)/i;
+const cleanFillValue = (s) => cleanValue(s).replace(KEYWORD_PREFIX, '');
+
 /**
  * Read every action in a reply, in order.
  * Returns { actions: [{op, n, value, raw}], done, unknown }. `unknown` lists reply lines that carried no
@@ -70,7 +77,7 @@ export function parseActionReply(text, elements = null) {
         actions.push({ op: 'click', n, value: null, label, raw });
         continue;
       }
-      const value = cleanValue(tail);
+      const value = cleanFillValue(tail);
       actions.push({ op: 'fill', n, value, raw });
     }
   }
