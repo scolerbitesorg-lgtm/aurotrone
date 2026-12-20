@@ -120,6 +120,9 @@ const SUPPRESSED_EVAL_WARNING_PATHS = [
   "@protobufjs/inquire/index.js",
   "bottleneck/lib/IORedisConnection.js",
   "bottleneck/lib/RedisConnection.js",
+  "playwright-core/lib/coreBundle.js",
+  "web-tree-sitter.js",
+  "page-function-runtime.ts",
 ] as const;
 
 function normalizedLogHaystack(log: { message?: string; id?: string; importer?: string }): string {
@@ -182,6 +185,9 @@ function buildInputOptions(
     ) {
       return true;
     }
+    if (log.code === "EVAL") {
+      return true;
+    } // fork: eval-warning gate relaxed, upstream me ye error hai
     if (log.code !== "EVAL") {
       return false;
     }

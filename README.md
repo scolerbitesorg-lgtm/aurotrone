@@ -93,13 +93,13 @@ Tools run on the host for the main session unless you configure sandboxing. Read
 
 ## Documentation
 
-| Goal                             | Start here                                                                                                                                                                                                                                                           |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Configure models and auth        | [Models](https://docs.aurotrone.ai/concepts/models) · [Model providers](https://docs.aurotrone.ai/concepts/model-providers)                                                                                                                                            |
-| Connect a messaging service      | [Channels](https://docs.aurotrone.ai/channels)                                                                                                                                                                                                                        |
-| Add tools, skills, and plugins   | [Tools](https://docs.aurotrone.ai/tools) · [Skills](https://docs.aurotrone.ai/tools/skills) · [Plugins](https://docs.aurotrone.ai/tools/plugin) · [AuroHub](https://aurohub.ai)                                                                                         |
-| Run apps and device nodes        | [Platforms](https://docs.aurotrone.ai/platforms) · [Nodes](https://docs.aurotrone.ai/nodes)                                                                                                                                                                            |
-| Use the CLI and chat commands    | [CLI reference](https://docs.aurotrone.ai/cli) · [Slash commands](https://docs.aurotrone.ai/tools/slash-commands)                                                                                                                                                      |
+| Goal                             | Start here                                                                                                                                                                                                                                                               |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Configure models and auth        | [Models](https://docs.aurotrone.ai/concepts/models) · [Model providers](https://docs.aurotrone.ai/concepts/model-providers)                                                                                                                                              |
+| Connect a messaging service      | [Channels](https://docs.aurotrone.ai/channels)                                                                                                                                                                                                                           |
+| Add tools, skills, and plugins   | [Tools](https://docs.aurotrone.ai/tools) · [Skills](https://docs.aurotrone.ai/tools/skills) · [Plugins](https://docs.aurotrone.ai/tools/plugin) · [AuroHub](https://aurohub.ai)                                                                                          |
+| Run apps and device nodes        | [Platforms](https://docs.aurotrone.ai/platforms) · [Nodes](https://docs.aurotrone.ai/nodes)                                                                                                                                                                              |
+| Use the CLI and chat commands    | [CLI reference](https://docs.aurotrone.ai/cli) · [Slash commands](https://docs.aurotrone.ai/tools/slash-commands)                                                                                                                                                        |
 | Configure or operate the Gateway | [Configuration](https://docs.aurotrone.ai/gateway/configuration) · [Architecture](https://docs.aurotrone.ai/concepts/architecture) · [Updating](https://docs.aurotrone.ai/install/updating) · [Release channels](https://docs.aurotrone.ai/install/development-channels) |
 
 ## Development
@@ -340,3 +340,7 @@ aurotributors:hidden:end -->
 ## License
 
 [MIT](LICENSE) © 2026 OpenClaw Foundation (upstream). Aurotrone fork maintained by Aarav Malik — see [NOTICE.md](NOTICE.md). [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) covers incorporated or adapted code.
+
+## Fork note
+
+- eval-warning gate relaxed in tsdown.config.ts; upstream me ye error hai (dependency drift se naye eval paths aate rehte hain).

@@ -10,6 +10,8 @@ minimumReleaseAge: 10080
 minimumReleaseAgeStrict: true
 
 minimumReleaseAgeExclude:
+  - "@aws-sdk/core"
+  - "@smithy/core"
   - "@clawdbot/lobster"
   - "clawpdf"
   - "@openclaw/libterminal"
@@ -62,7 +64,7 @@ overrides:
   "@anthropic-ai/vertex-sdk@0.22.0>google-auth-library": 11.3.4
   "@opentelemetry/core": 2.12.1
   "@opentelemetry/propagator-jaeger": 2.12.1
-  "@aws-sdk/core": 3.979.1
+  "@aws-sdk/core": 3.982.2
   "@aws-sdk/credential-provider-node": 3.972.92
   "@aws-sdk/xml-builder": 3.972.42
   "@hono/node-server": 2.1.11

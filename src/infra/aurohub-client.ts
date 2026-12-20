@@ -9,8 +9,8 @@ import { isStringArray } from "@aurotrone/normalization-core/record-coerce";
 import { normalizeOptionalString } from "@aurotrone/normalization-core/string-coerce";
 import { registerSecretValueForRedaction } from "../logging/secret-redaction-registry.js";
 import { getAsyncWorkSignal } from "../shared/async-work-scope.js";
-import { sleepWithAbort } from "./backoff.js";
 import { retryAuroHubRead } from "./aurohub-retry.js";
+import { sleepWithAbort } from "./backoff.js";
 import { isTruthyEnvValue } from "./env.js";
 import { isErrno } from "./errno.js";
 import {
@@ -21,7 +21,7 @@ import {
 import { fetchWithSsrFGuard, withTrustedEnvProxyGuardedFetchMode } from "./net/fetch-guard.js";
 import { ssrfPolicyFromHttpBaseUrlAllowedOrigin } from "./net/ssrf.js";
 
-const DEFAULT_AUROHUB_URL = "https://aurohub.ai";
+const DEFAULT_AUROHUB_URL = "";
 const DEFAULT_FETCH_TIMEOUT_MS = 30_000;
 const AUROHUB_ARCHIVE_MAX_BYTES = 256 * 1024 * 1024;
 const AUROHUB_JSON_MAX_BYTES = 16 * 1024 * 1024;
