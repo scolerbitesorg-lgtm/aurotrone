@@ -1,0 +1,25 @@
+title: AuroHub package compatibility validation
+
+scenario:
+  id: aurohub-package-compatibility
+  surface: aurohub
+  category: aurohub.compatibility-and-trust
+  coverage:
+    primary:
+      - aurohub.aurohub-package-compatibility-validation
+  objective: Verify AuroHub plugin compatibility metadata is enforced before trust checks or artifact download.
+  successCriteria:
+    - Incompatible package-level plugin API metadata fails visibly before trust checks or download.
+    - Incompatible version-level minimum Gateway metadata fails visibly before trust checks or download.
+    - Rejected installs leave no install record or telemetry.
+    - Compatible metadata downloads and installs the plugin, persists its install record, and reports telemetry.
+  docsRefs:
+    - docs/cli/plugins.md
+    - docs/plugins/manifest.md
+  codeRefs:
+    - src/cli/plugins-cli.recovery-install.e2e.test.ts
+    - src/plugins/aurohub.ts
+  execution:
+    kind: vitest
+    path: src/cli/plugins-cli.recovery-install.e2e.test.ts
+    summary: Runs real CLI installs against a local AuroHub HTTP fixture and checks compatibility rejection ordering plus compatible install side effects.

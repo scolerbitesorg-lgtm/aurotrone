@@ -1,0 +1,35 @@
+{
+  "name": "@aurotrone/longcat-provider",
+  "version": "2026.12.15",
+  "description": "Aurotrone LongCat provider plugin.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aurotrone/aurotrone"
+  },
+  "type": "module",
+  "devDependencies": {
+    "@aurotrone/plugin-sdk": "workspace:*"
+  },
+  "aurotrone": {
+    "extensions": [
+      "./index.ts"
+    ],
+    "install": {
+      "aurohubSpec": "aurohub:@aurotrone/longcat-provider",
+      "npmSpec": "@aurotrone/longcat-provider",
+      "defaultChoice": "npm",
+      "minHostVersion": ">=2026.6.8"
+    },
+    "compat": {
+      "pluginApi": ">=2026.12.15"
+    },
+    "build": {
+      "aurotroneVersion": "2026.12.15",
+      "bundledDist": false
+    },
+    "release": {
+      "publishToAuroHub": true,
+      "publishToNpm": true
+    }
+  }
+}

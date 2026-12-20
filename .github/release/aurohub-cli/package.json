@@ -1,0 +1,8 @@
+{
+  "name": "aurotrone-release-aurohub-cli",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "aurohub": "0.27.0"
+  }
+}

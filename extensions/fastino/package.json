@@ -1,0 +1,35 @@
+{
+  "name": "@aurotrone/fastino-provider",
+  "version": "2026.12.15",
+  "description": "Aurotrone Fastino GLiDE Decision provider plugin.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aurotrone/aurotrone"
+  },
+  "type": "module",
+  "devDependencies": {
+    "@aurotrone/plugin-sdk": "workspace:*"
+  },
+  "aurotrone": {
+    "extensions": [
+      "./index.ts"
+    ],
+    "install": {
+      "aurohubSpec": "aurohub:@aurotrone/fastino-provider",
+      "npmSpec": "@aurotrone/fastino-provider",
+      "defaultChoice": "npm",
+      "minHostVersion": ">=2026.11.2"
+    },
+    "compat": {
+      "pluginApi": ">=2026.12.15"
+    },
+    "build": {
+      "aurotroneVersion": "2026.12.15",
+      "bundledDist": false
+    },
+    "release": {
+      "publishToAuroHub": true,
+      "publishToNpm": true
+    }
+  }
+}

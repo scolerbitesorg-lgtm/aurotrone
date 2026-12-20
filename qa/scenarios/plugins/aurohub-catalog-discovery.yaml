@@ -1,0 +1,31 @@
+title: AuroHub catalog discovery
+
+scenario:
+  id: aurohub-catalog-discovery
+  surface: aurohub
+  category: aurohub.catalog-discovery
+  coverage:
+    primary:
+      - aurohub.plugin-catalog-search
+      - aurohub.plugin-and-skill-search-separation
+      - aurohub.catalog-lookup-failure
+  objective: Verify plugin catalog search uses the real AuroHub HTTP boundary, stays separate from skill search, and reports empty or failed lookups.
+  successCriteria:
+    - Plugin search queries both installable plugin family endpoints and keeps the highest-scoring duplicate package.
+    - Plugin terminal and JSON output preserve an installable package identity, and terminal output includes the matching install command.
+    - Skill search uses its separate endpoint and skill-only results never appear in plugin output.
+    - Empty plugin results are visible without failure.
+    - A controlled AuroHub service failure is visible and exits nonzero.
+  docsRefs:
+    - docs/cli/plugins.md
+    - docs/cli/skills.md
+  codeRefs:
+    - src/cli/plugins-search-command.ts
+    - src/plugins/catalog-search.ts
+    - src/infra/aurohub-client.ts
+    - scripts/e2e/lib/aurohub-fixture-server.cjs
+    - src/cli/plugins-search-command.aurohub.e2e.test.ts
+  execution:
+    kind: vitest
+    path: src/cli/plugins-search-command.aurohub.e2e.test.ts
+    summary: Run real AuroHub HTTP plugin and skill catalog discovery through the CLI search boundary.

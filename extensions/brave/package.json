@@ -1,0 +1,35 @@
+{
+  "name": "@aurotrone/brave-plugin",
+  "version": "2026.12.15",
+  "description": "Aurotrone Brave Search provider plugin for web search.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aurotrone/aurotrone"
+  },
+  "type": "module",
+  "devDependencies": {
+    "@aurotrone/plugin-sdk": "workspace:*"
+  },
+  "aurotrone": {
+    "extensions": [
+      "./index.ts"
+    ],
+    "install": {
+      "aurohubSpec": "aurohub:@aurotrone/brave-plugin",
+      "npmSpec": "@aurotrone/brave-plugin",
+      "defaultChoice": "npm",
+      "minHostVersion": ">=2026.4.10",
+      "allowInvalidConfigRecovery": true
+    },
+    "compat": {
+      "pluginApi": ">=2026.12.15"
+    },
+    "build": {
+      "aurotroneVersion": "2026.12.15"
+    },
+    "release": {
+      "publishToAuroHub": true,
+      "publishToNpm": true
+    }
+  }
+}

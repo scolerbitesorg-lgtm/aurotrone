@@ -1,0 +1,35 @@
+{
+  "name": "@aurotrone/exa-plugin",
+  "version": "2026.12.15",
+  "description": "Aurotrone Exa plugin.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aurotrone/aurotrone"
+  },
+  "type": "module",
+  "devDependencies": {
+    "@aurotrone/plugin-sdk": "workspace:*"
+  },
+  "aurotrone": {
+    "extensions": [
+      "./index.ts"
+    ],
+    "install": {
+      "aurohubSpec": "aurohub:@aurotrone/exa-plugin",
+      "npmSpec": "@aurotrone/exa-plugin",
+      "defaultChoice": "npm",
+      "minHostVersion": ">=2026.6.8"
+    },
+    "compat": {
+      "pluginApi": ">=2026.12.15"
+    },
+    "build": {
+      "aurotroneVersion": "2026.12.15",
+      "bundledDist": false
+    },
+    "release": {
+      "publishToAuroHub": true,
+      "publishToNpm": true
+    }
+  }
+}

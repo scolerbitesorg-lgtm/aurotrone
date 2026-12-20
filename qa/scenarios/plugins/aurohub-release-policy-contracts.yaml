@@ -1,0 +1,34 @@
+title: AuroHub release policy contracts
+
+scenario:
+  id: aurohub-release-policy-contracts
+  surface: aurohub
+  category: aurohub.publishing
+  coverage:
+    primary:
+      - aurohub.package-release-validation
+      - aurohub.version-bump-gates
+      - aurohub.npm-trusted-publishing-provenance
+      - aurohub.external-code-plugin-package-contract-required
+  objective: Verify the real Aurotrone AuroHub and npm release checks enforce publishable plugin identity, provenance, compatibility metadata, and version bumps.
+  successCriteria:
+    - Valid publishable metadata passes both release checks with the expected package name, version, and extension id.
+    - A noncanonical repository URL fails the npm trusted-publishing provenance gate.
+    - Missing plugin API compatibility or build-version metadata fails the external code plugin package contract.
+    - A committed source change without a version bump fails the AuroHub release check.
+    - The same source change passes after the package version and compatibility metadata are bumped and committed.
+  docsRefs:
+    - docs/plugins/building-plugins.md
+    - docs/plugins/community.md
+    - contributing/help/testing-updates-plugins.md
+  codeRefs:
+    - scripts/plugin-aurohub-release-check.ts
+    - scripts/plugin-npm-release-check.ts
+    - scripts/lib/plugin-aurohub-release.ts
+    - scripts/lib/plugin-npm-release.ts
+    - packages/plugin-package-contract/src/index.ts
+    - test/e2e/qa-lab/plugins/aurohub-release-policy-contracts.e2e.test.ts
+  execution:
+    kind: vitest
+    path: test/e2e/qa-lab/plugins/aurohub-release-policy-contracts.e2e.test.ts
+    summary: Execute the real AuroHub and npm release-check scripts against valid and invalid temporary git plugin packages.

@@ -1,0 +1,38 @@
+{
+  "name": "@aurotrone/lobster",
+  "version": "2026.12.15",
+  "description": "Lobster workflow tool plugin for typed pipelines and resumable approvals.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aurotrone/aurotrone"
+  },
+  "type": "module",
+  "dependencies": {
+    "@aurodbot/lobster": "2026.10.1",
+    "typebox": "1.4.5"
+  },
+  "devDependencies": {
+    "@aurotrone/plugin-sdk": "workspace:*"
+  },
+  "aurotrone": {
+    "extensions": [
+      "./index.ts"
+    ],
+    "install": {
+      "aurohubSpec": "aurohub:@aurotrone/lobster",
+      "npmSpec": "@aurotrone/lobster",
+      "defaultChoice": "npm",
+      "minHostVersion": ">=2026.4.25"
+    },
+    "compat": {
+      "pluginApi": ">=2026.12.15"
+    },
+    "build": {
+      "aurotroneVersion": "2026.12.15"
+    },
+    "release": {
+      "publishToAuroHub": true,
+      "publishToNpm": true
+    }
+  }
+}

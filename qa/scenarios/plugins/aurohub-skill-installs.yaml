@@ -1,0 +1,22 @@
+title: AuroHub skill install evidence
+
+scenario:
+  id: aurohub-skill-installs
+  surface: aurohub
+  category: aurohub.plugin-lifecycle-and-health
+  coverage:
+    primary:
+      - aurohub.aurohub-skill-installs
+  objective: Link AuroHub-backed skill install e2e coverage to AuroHub maturity accounting.
+  successCriteria:
+    - The CLI resolves a AuroHub skill install descriptor.
+    - The GitHub-backed skill archive is downloaded and installed into the state directory.
+    - Install telemetry reports the installed skill slug and version.
+  docsRefs:
+    - contributing/help/testing.md
+  codeRefs:
+    - src/cli/skills-cli.aurohub-install.e2e.test.ts
+  execution:
+    kind: vitest
+    path: src/cli/skills-cli.aurohub-install.e2e.test.ts
+    summary: Vitest e2e coverage for AuroHub-backed skill installs.
