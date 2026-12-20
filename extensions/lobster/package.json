@@ -8,7 +8,7 @@
   },
   "type": "module",
   "dependencies": {
-    "@aurodbot/lobster": "2026.10.1",
+    "@aurodbot/lobster": "npm:@clawdbot/lobster@2026.10.1",
     "typebox": "1.4.5"
   },
   "devDependencies": {
