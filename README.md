@@ -23,6 +23,15 @@ Aurotrone is an open-source AI assistant that runs on your own computer and meet
 
 [Website](https://aurotrone.ai) · [Docs](https://docs.aurotrone.ai) · [Getting started](https://docs.aurotrone.ai/start/getting-started) · [Why Aurotrone](https://docs.aurotrone.ai/start/why-aurotrone) · [FAQ](https://docs.aurotrone.ai/help/faq) · [Vision](VISION.md) · [DeepWiki](https://deepwiki.com/aurotrone/aurotrone)
 
+## Continuous integration in this fork
+
+Upstream OpenClaw ships 133 GitHub workflows, and every one of them depends on a
+`.ci-harness/` directory that is not published in the public repository, so they cannot
+run here. This fork keeps them under `.github/workflows-disabled/` for reference and
+runs nothing in GitHub Actions yet. A self-contained install+build workflow sits at
+`.github/workflows-disabled/fork-ci.yml.disabled`; enabling it needs a token with the
+`workflow` scope.
+
 ## Install
 
 The installer supports macOS, Linux, and Windows. It provisions a supported Node.js runtime when needed.
