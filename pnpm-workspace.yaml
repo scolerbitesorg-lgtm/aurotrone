@@ -11,6 +11,7 @@ minimumReleaseAgeStrict: true
 
 minimumReleaseAgeExclude:
   - "@clawdbot/lobster"
+  - "clawpdf"
   - "@openclaw/crabline"
   - "@openclaw/fs-safe"
   - "@openclaw/proc-safe"
