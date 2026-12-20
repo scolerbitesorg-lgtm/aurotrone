@@ -1,7 +1,7 @@
 {
   "name": "@aurotrone/reef",
   "version": "2026.12.15",
-  "description": "Aurotrone Reef channel plugin — guarded end-to-end encrypted auro-to-auro messaging",
+  "description": "Aurotrone Reef channel plugin \u2014 guarded end-to-end encrypted auro-to-auro messaging",
   "type": "module",
   "dependencies": {
     "@noble/ciphers": "2.4.0",
