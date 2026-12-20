@@ -19,8 +19,10 @@ type ApnsRelayConfigResolutionOptions = {
   registrationRelayOrigin?: string;
 };
 
-const DEFAULT_APNS_RELAY_BASE_URL = "https://ios-push-relay.aurotrone.ai";
-const DEFAULT_APNS_SANDBOX_RELAY_BASE_URL = "https://ios-push-relay-sandbox.aurotrone.ai";
+// Neutralised in this fork: no hosted relay. Set AUROTRONE_APNS_RELAY_BASE_URL
+// or gateway.push.apns.relay.baseUrl to use your own relay.
+const DEFAULT_APNS_RELAY_BASE_URL = "";
+const DEFAULT_APNS_SANDBOX_RELAY_BASE_URL = "";
 const DEFAULT_APNS_RELAY_TIMEOUT_MS = 10_000;
 function normalizeTimeoutMs(value: string | number | undefined): number {
   const parsed = typeof value === "number" ? value : parseStrictPositiveInteger(value);

@@ -120,7 +120,7 @@ const FIELD_PLACEHOLDERS: Record<string, string> = {
   "gateway.controlUi.environment.label": "edge",
   "gateway.controlUi.root": "dist/control-ui",
   "gateway.controlUi.allowedOrigins": "https://control.example.com",
-  "gateway.push.apns.relay.baseUrl": "https://ios-push-relay.aurotrone.ai",
+  "gateway.push.apns.relay.baseUrl": "https://relay.example.com",
   "agents.entries.*.identity.avatar": "avatars/aurotrone.png",
 };
 

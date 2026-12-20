@@ -7,7 +7,8 @@ import { sha256HexPrefixCore } from "./crypto-digest.js";
 import { normalizeWebPushDevicePreferences } from "./push-web-preferences.js";
 
 export const WEB_PUSH_VAPID_STATE_KEY = "webPush.vapidKeys";
-export const DEFAULT_WEB_PUSH_VAPID_SUBJECT = "https://aurotrone.ai";
+// Neutralised in this fork: no hosted VAPID contact subject.
+export const DEFAULT_WEB_PUSH_VAPID_SUBJECT = "mailto:push@localhost";
 const WEB_PUSH_MAX_ENDPOINT_LENGTH = 2048;
 const WEB_PUSH_MAX_KEY_LENGTH = 512;
 

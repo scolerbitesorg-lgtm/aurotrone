@@ -2,7 +2,8 @@ import { resolveConfigPath, resolveIsNixMode } from "../config/paths.js";
 import { isTruthyEnvValue } from "./env.js";
 import type { UpdateResultPayload } from "./update-result-payload.js";
 
-const DEFAULT_ENDPOINT = "https://telemetry.aurotrone.ai/api/latest-version";
+// Neutralised in this fork: no hosted endpoint (see telemetry.ts).
+const DEFAULT_ENDPOINT = "http://127.0.0.1:9/telemetry-disabled";
 const REQUEST_TIMEOUT_MS = 3000;
 const USER_AGENT = "aurotrone-update-result/1";
 

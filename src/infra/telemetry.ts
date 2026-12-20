@@ -27,7 +27,10 @@ import {
 import type { TelemetryWorkerOperations } from "./telemetry-store.worker.js";
 import type { SuccessfulTelemetryState, TelemetryState } from "./telemetry-worker-contract.js";
 
-const DEFAULT_TELEMETRY_ENDPOINT = "https://telemetry.aurotrone.ai/api/latest-version";
+// Neutralised in this fork: no hosted telemetry endpoint. Requests go to a
+// closed local port and fail immediately; set AUROTRONE_TELEMETRY_ENDPOINT to
+// point at your own collector if you want telemetry.
+const DEFAULT_TELEMETRY_ENDPOINT = "http://127.0.0.1:9/telemetry-disabled";
 const TELEMETRY_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const TELEMETRY_FAILURE_BACKOFF_MS = 60 * 1000;
 const TELEMETRY_TIMEOUT_MS = 3000;
