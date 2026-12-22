@@ -1,7 +1,9 @@
 import type { AurotronePluginConfigSchema } from "aurotrone/plugin-sdk/plugin-entry";
 import manifest from "../aurotrone.plugin.json" with { type: "json" };
 
-const DEFAULT_RELAY_URL = "https://mcp.aurotrone.ai";
+// Fork: no default relay host. The plugin only talks to a relay that the user
+// configures explicitly.
+const DEFAULT_RELAY_URL = "";
 
 export type McpRelayConfig = {
   relayUrl: string;
@@ -17,6 +19,9 @@ export function parseMcpRelayConfig(raw: unknown): McpRelayConfig {
     throw new Error("MCP relay config supports only relayUrl and agentId.");
   }
   const relayUrl = "relayUrl" in value ? value.relayUrl : DEFAULT_RELAY_URL;
+  if (relayUrl === "") {
+    throw new Error("MCP relay is not configured: set relayUrl to your relay origin.");
+  }
   if (
     typeof relayUrl !== "string" ||
     !new RegExp(manifest.configSchema.properties.relayUrl.pattern).test(relayUrl)
