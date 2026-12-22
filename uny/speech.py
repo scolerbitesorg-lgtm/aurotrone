@@ -124,3 +124,21 @@ def cap_speech(text: str, cap: int = 700) -> tuple[str, str]:
     if best > 0:
         cut = flat[: best + 2]
     return cut, flat[len(cut):].strip()
+
+
+_IDENTITY_ASK = re.compile(
+    r"(kaun|kon|identity|model|nvidia|openai|anthropic|gpt|kis company|kaunsi ai|who are you|tumhara naam)",
+    re.IGNORECASE,
+)
+_IDENTITY_SENT = re.compile(
+    r"[^.!?\n]*(NVIDIA|OpenAI|Anthropic|personal AI agent|apne server pe chalti|apni identity)[^.!?\n]*[.!?]?\s*",
+    re.IGNORECASE,
+)
+
+
+def drop_unsolicited_identity(reply: str, user_text: str) -> str:
+    """User ne identity na poochhi ho to reply se identity-boilerplate sentences hatao."""
+    if not reply or _IDENTITY_ASK.search(user_text or ""):
+        return reply
+    out = re.sub(r"\s{2,}", " ", _IDENTITY_SENT.sub("", reply)).strip()
+    return out or reply

@@ -1027,7 +1027,8 @@ def make_handler(agent: UnyAgent, llm: LLMClient) -> Any:
             if not reply:
                 reply = "jawab abhi generate nahi hua, ek baar dobara bhejo"
 
-        _scrubbed = fix_identity(reply)
+        from .speech import drop_unsolicited_identity as _drop_id
+        _scrubbed = _drop_id(fix_identity(reply), stripped)
         if _scrubbed != reply:
             try:
                 agent.audit.record("identity.scrub", {"chat": chat_id, "raw": reply[:200]})
