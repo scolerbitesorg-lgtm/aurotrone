@@ -103,6 +103,38 @@ ACTION_RE = re.compile(r"^\s*(UNY_[A-Z][A-Z0-9_]*):\s*(.+)$", re.MULTILINE)
 # chhap dete hain - wo reply nahi hai, scrub karo taaki user ko kabhi na jaye
 FUNCTION_CALL_RE = re.compile(r"<function=[^>]*>.*?(?:</function>|$)", re.DOTALL)
 
+# Model kabhi apna hi context echo kar deta h: "2+2 = 4 (chat with 6351740460: 2+2 kitna hai)".
+# User ko uska chat id ya uska hi message echo dikhna nahi chahiye.
+_ECHO_CHAT_RE = re.compile(r"\s*\(\s*chat with\s+\d+\s*:.*?\)", re.I | re.S)
+# Placeholder tukde jo model chhod deta h: "(this is the file path)"
+_PLACEHOLDER_RE = re.compile(r"\s*\(\s*(?:this is\s+)?(?:the\s+)?file\s*path\s*\)", re.I)
+
+
+def strip_echo(reply: str, user_text: str = "", chat_id: Any = None) -> str:
+    """Reply se apna hi context-echo aur placeholder tukde hatao."""
+    out = _ECHO_CHAT_RE.sub("", reply or "")
+    out = _PLACEHOLDER_RE.sub("", out)
+    ut = (user_text or "").strip()
+    if ut:
+        out = re.sub(r"\s*\(\s*" + re.escape(ut[:80]) + r"\s*\)\s*$", "", out, flags=re.S)
+    out = re.sub(r"[ \t]{2,}", " ", out).strip()
+    return out
+
+
+def file_verify_block(paths: list[str], max_chars: int = 200) -> str:
+    """Is turn me likhi gayi files ka asli disk se verification (model ke claim par nahi)."""
+    lines: list[str] = []
+    for path in paths:
+        try:
+            with open(path, "rb") as fh:
+                raw = fh.read()
+        except OSError as exc:
+            lines.append(f"file check nahi hui: {path} ({exc})")
+            continue
+        text = raw.decode("utf-8", "replace")[:max_chars].rstrip()
+        lines.append(f"✅ File: {path} ({len(raw)} bytes)\nContent: {text}")
+    return "\n".join(lines)
+
 BLOCKED_FRAGMENTS = (
     "rm -rf /", "rm -rf /*", "mkfs", "dd if=/dev/", "of=/dev/sd", "of=/dev/nvme",
     "shutdown", "reboot", "init 0", "init 6", ":(){", "chmod -r 777 /",
@@ -540,7 +572,8 @@ def make_handler(agent: UnyAgent, llm: LLMClient) -> Any:
             except WebToolError as exc:
                 context.append({"role": "system", "content": f"Webpage {url} could not be fetched: {exc}"})
 
-        recalled = agent.memory.recall(stripped, limit=5)
+        recalled = [f for f in agent.memory.recall(stripped, limit=8)
+                    if f.get("category") != "chat"][:5]
         if recalled:
             facts = "; ".join(f["text"] for f in recalled)
             context.append({"role": "system", "content": f"Known facts: {facts}"})
@@ -601,6 +634,7 @@ def make_handler(agent: UnyAgent, llm: LLMClient) -> Any:
         agent.audit.record("chat.received", {"chat": chat_id, "chars": len(stripped)})
 
         reply = ""
+        _wrote: list[str] = []
         for _ in range(MAX_ROUNDS):
             reply = llm.chat(context, max_tokens=int(os.environ.get("UNY_MAX_TOKENS", "512")))
             kind, arg = parse_action(reply)
@@ -771,6 +805,7 @@ def make_handler(agent: UnyAgent, llm: LLMClient) -> Any:
                     os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
                     with open(target, "w", encoding="utf-8") as fh:
                         fh.write(content)
+                    _wrote.append(target)
                     result = f"file ban gayi: {target} ({len(content)} chars)"
                 except OSError as exc:
                     result = f"file nahi ban payi: {exc}"
@@ -987,7 +1022,12 @@ def make_handler(agent: UnyAgent, llm: LLMClient) -> Any:
                 agent.audit.record("identity.scrub", {"chat": chat_id, "raw": reply[:200]})
             except Exception:  # noqa: BLE001
                 pass
-        reply = _scrubbed
+        reply = strip_echo(_scrubbed, stripped, chat_id)
+        if _wrote:
+            block = file_verify_block(_wrote)
+            if block:
+                reply = (reply + "\n\n" + block).strip()
+
         history.add(_hist_key(chat_id), stripped, reply)
         try:
             if history.maybe_compact(_hist_key(chat_id), llm):
