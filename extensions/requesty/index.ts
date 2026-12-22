@@ -11,7 +11,6 @@ import { REQUESTY_LIVE_MODEL_DISCOVERY } from "./provider-catalog.js";
 import { isRequestyAnthropicModel, REQUESTY_PROVIDER_ID } from "./provider-models.js";
 
 const REQUESTY_ATTRIBUTION_HEADERS = {
-  "HTTP-Referer": "https://aurotrone.ai",
   "X-Title": "Aurotrone",
 } as const;
 

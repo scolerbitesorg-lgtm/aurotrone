@@ -118,8 +118,9 @@ fi
 IFS=' ' read -r -a BUILD_ARCHS <<< "$BUILD_ARCHS_VALUE"
 PRIMARY_ARCH="${BUILD_ARCHS[0]}"
 SPARKLE_PUBLIC_ED_KEY="${SPARKLE_PUBLIC_ED_KEY:-AGCY8w5vHirVfGGDGc8Szc5iuOqupZSh9pMj/Qs67XI=}"
-SPARKLE_FEED_URL="${SPARKLE_FEED_URL:-https://raw.githubusercontent.com/aurotrone/aurotrone/main/appcast.xml}"
-AUTO_CHECKS=true
+# Fork: no upstream update feed. macOS auto-update stays off unless SPARKLE_FEED_URL is set explicitly.
+SPARKLE_FEED_URL="${SPARKLE_FEED_URL:-}"
+AUTO_CHECKS=false
 if [[ "$BUNDLE_ID" == *.debug || "$CLOUD_WORKER_HOST" == "1" ]]; then
   SPARKLE_FEED_URL=""
   AUTO_CHECKS=false

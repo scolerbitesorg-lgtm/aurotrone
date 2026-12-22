@@ -95,8 +95,9 @@ export function resolveInstalledPluginAuroHubIconSource(params: {
       packageName: recordedPackage,
     };
   }
-  return params.aurohubPackage
-    ? { kind: "aurohub", baseUrl: "https://aurohub.ai", packageName: params.aurohubPackage }
+  const aurohubBaseUrl = resolveAuroHubBaseUrl();
+  return params.aurohubPackage && aurohubBaseUrl
+    ? { kind: "aurohub", baseUrl: aurohubBaseUrl, packageName: params.aurohubPackage }
     : undefined;
 }
 

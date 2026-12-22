@@ -124,7 +124,16 @@ function getFeedEntryCandidateSourceType(
   if (!sourceRef) {
     return undefined;
   }
-  return resolveOfficialExternalPluginCatalogProfileConfig(config).sources[sourceRef]?.type;
+  const source = resolveOfficialExternalPluginCatalogProfileConfig(config).sources[sourceRef];
+  if (!source) {
+    return undefined;
+  }
+  if (source.type === "aurohub" && !normalizeOptionalString(source.baseUrl)) {
+    // Fork: an AuroHub source without a base URL counts as unavailable, so the
+    // catalog falls back to npm instead of calling a default host.
+    return undefined;
+  }
+  return source.type;
 }
 
 function resolveFeedEntryInstallSources(params: {

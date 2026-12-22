@@ -41,7 +41,9 @@ export const DEFAULT_OFFICIAL_EXTERNAL_PLUGIN_CATALOG_PROFILE_CONFIG: OfficialEx
     sources: {
       [DEFAULT_OFFICIAL_EXTERNAL_PLUGIN_CATALOG_AUROHUB_SOURCE_REF]: {
         type: "aurohub",
-        baseUrl: "https://aurohub.ai",
+        // Fork: no default AuroHub host. This source only works when a base URL is
+        // configured explicitly (plugin catalog config or AUROTRONE_AUROHUB_URL).
+        baseUrl: "",
       },
       [DEFAULT_OFFICIAL_EXTERNAL_PLUGIN_CATALOG_NPM_SOURCE_REF]: {
         type: "npm",

@@ -91,6 +91,10 @@ export async function refreshRemoteModelCatalog(params: {
   try {
     const context = captureAurotroneStateWorkerContext(databaseOptions);
     const url = resolveRemoteCatalogUrl(params.config);
+    if (!url) {
+      // Fork: no catalog URL configured means the feature is off, not an error.
+      return { status: "disabled", providers: 0, models: 0 };
+    }
     params.signal?.throwIfAborted();
     const stored = await readRemoteModelCatalogAsync(context);
     params.signal?.throwIfAborted();

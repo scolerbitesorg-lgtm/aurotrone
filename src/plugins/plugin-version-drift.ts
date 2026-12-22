@@ -361,7 +361,7 @@ export function detectPluginVersionDrift(params: {
             aurohubPackage,
             ...(aurohubOfficialSpec ? { aurohubOfficialSpec } : {}),
             spec: record.spec ?? record.resolvedSpec ?? `aurohub:${aurohubPackage}`,
-            aurohubUrl: record.aurohubUrl ?? "https://aurohub.ai",
+            aurohubUrl: record.aurohubUrl ?? "",
             aurohubUpdateChannel:
               normalizeUpdateChannel(config?.update?.channel) ??
               resolveRegistryUpdateChannel({ currentVersion: gatewayVersion }),

@@ -300,8 +300,7 @@ if [[ "$BUILD_CONFIG" == "release" ]]; then
   fi
 
   if [[ -z "$ACTUAL_FEED_URL" ]]; then
-    echo "Error: release packaging produced an empty SUFeedURL." >&2
-    exit 1
+    echo "Warning: SUFeedURL is empty - this fork ships with macOS auto-update disabled." >&2
   fi
 
   if [[ "$RESUME_NOTARIZATION" == "1" ]]; then

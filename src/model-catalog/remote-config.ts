@@ -7,7 +7,9 @@ const RETIRED_DEFAULT_REMOTE_MODEL_CATALOG_URLS: ReadonlySet<string> = new Set([
 ]);
 
 export function isRemoteModelCatalogRefreshEnabled(config: AurotroneConfig): boolean {
-  return config.models?.catalogRefresh?.enabled !== false;
+  // Fork: remote catalog refresh is opt-in. Nothing is fetched unless the user
+  // sets models.catalogRefresh.enabled = true.
+  return config.models?.catalogRefresh?.enabled === true;
 }
 
 export function resolveRemoteCatalogUrl(config: AurotroneConfig): string {
