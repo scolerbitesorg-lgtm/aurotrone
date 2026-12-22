@@ -344,3 +344,4 @@ aurotributors:hidden:end -->
 ## Fork note
 
 - eval-warning gate relaxed in tsdown.config.ts; upstream me ye error hai (dependency drift se naye eval paths aate rehte hain).
+- GitHub Actions is disabled in this fork: every upstream workflow needs the `.ci-harness/` directory, which is not published publicly, so none of them can run here.
