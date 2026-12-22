@@ -39,3 +39,12 @@ def test_split_text_respects_limit():
 
 def test_split_text_empty():
     assert _split_text("", 4000) == []
+
+
+def test_split_text_utf16_limit():
+    from uny.channels.telegram import _split_text
+    text = "\U0001F600" * 2500
+    chunks = _split_text(text, 4000)
+    assert len(chunks) >= 2
+    assert all(len(c.encode("utf-16-le")) // 2 <= 4000 for c in chunks)
+    assert "".join(chunks) == text

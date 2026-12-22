@@ -21,8 +21,10 @@ WATCHDOG_INTERVAL_SECONDS = 30
 def _split_text(text: str, limit: int = 4000) -> list[str]:
     """Lamba text ko limit ke tukdon me todo: pehle nayi line par, phir space par, warna beech se."""
     text = text or ""
-    if len(text) <= limit:
+    if len(text) <= limit and len(text.encode("utf-16-le")) // 2 <= limit:
         return [text] if text else []
+    if any(ord(ch) > 0xFFFF for ch in text):
+        limit = max(1, limit // 2)
     chunks: list[str] = []
     rest = text
     while len(rest) > limit:
