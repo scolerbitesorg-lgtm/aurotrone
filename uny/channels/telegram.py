@@ -18,6 +18,28 @@ JOB_TIMEOUT_SECONDS = 60
 WATCHDOG_INTERVAL_SECONDS = 30
 
 
+def _split_text(text: str, limit: int = 4000) -> list[str]:
+    """Lamba text ko limit ke tukdon me todo: pehle nayi line par, phir space par, warna beech se."""
+    text = text or ""
+    if len(text) <= limit:
+        return [text] if text else []
+    chunks: list[str] = []
+    rest = text
+    while len(rest) > limit:
+        cut = rest.rfind("\n", 0, limit)
+        if cut < limit // 2:
+            cut = rest.rfind(" ", 0, limit)
+        if cut < limit // 2:
+            cut = limit
+        else:
+            cut += 1
+        chunks.append(rest[:cut])
+        rest = rest[cut:]
+    if rest:
+        chunks.append(rest)
+    return chunks
+
+
 class TelegramError(RuntimeError):
     pass
 
@@ -163,11 +185,15 @@ class TelegramChannel:
         return out.get("result")
 
     def send(self, chat_id: int, text: str, reply_to: int | None = None) -> dict[str, Any]:
-        payload: dict[str, Any] = {"chat_id": chat_id, "text": text[:4000]}
-        if reply_to:
-            payload["reply_to_message_id"] = reply_to
-        return self._call("sendMessage", payload)
-
+        """Message bhejo; 4000 se lamba ho to tukdon me (Telegram limit 4096)."""
+        chunks = _split_text(text or "", 4000) or [""]
+        out: dict[str, Any] = {}
+        for i, chunk in enumerate(chunks):
+            payload: dict[str, Any] = {"chat_id": chat_id, "text": chunk}
+            if reply_to and i == 0:
+                payload["reply_to_message_id"] = reply_to
+            out = self._call("sendMessage", payload)
+        return out
     def typing(self, chat_id: int) -> None:
         try:
             self._call("sendChatAction", {"chat_id": chat_id, "action": "typing"})
