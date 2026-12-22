@@ -5,8 +5,8 @@ import os
 import re
 
 _NAME = r"([A-Za-z0-9][A-Za-z0-9._-]{0,63}\.(?:txt|md|csv|json|log))"
-_CREATE = re.compile(_NAME + r"\s*(?:banao|bana\s*do|bana|banade|create|likho)", re.I)
-_READ = re.compile(_NAME + r"\s*(?:padho|padh|read|dikhao|kholo)", re.I)
+_CREATE = re.compile(r"^" + _NAME + r"\s*(?:banao|bana\s*do|bana|banade|create|likho)", re.I)
+_READ = re.compile(r"^" + _NAME + r"\s*(?:padho|padh|read|dikhao|kholo)", re.I)
 
 WORKDIR = "/tmp/uny_files"
 

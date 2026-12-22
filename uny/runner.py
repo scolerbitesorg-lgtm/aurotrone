@@ -476,6 +476,10 @@ def make_handler(agent: UnyAgent, llm: LLMClient) -> Any:
         stripped = text.strip()
         if stripped.lower().split('@')[0] in ('/start', '/help'):
             return HELP_TEXT
+        from .filetask import handle_file_task as _file_task
+        _file_reply = _file_task(stripped)
+        if _file_reply:
+            return _file_reply
         if stripped.startswith("__VOICE__"):  # voice note: transcribe, then act on the words
             from .voice import transcribe_audio
 
