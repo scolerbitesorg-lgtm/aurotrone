@@ -430,6 +430,15 @@ def _auto_extract(agent: Any, llm: Any, text: str) -> None:
     threading.Thread(target=run, daemon=True).start()
 
 
+HELP_TEXT = (
+    "UNY test bot.\n\n"
+    "Commands:\n"
+    "/start - shuru karo\n"
+    "/help - yeh madad\n\n"
+    "Kuch bhi likho - sawaal, maths, file, ya chhota task.\n"
+)
+
+
 def make_handler(agent: UnyAgent, llm: LLMClient) -> Any:
     """One message in, one reply out. Tool actions loop until a final answer."""
     state_dir = os.path.expanduser(os.environ.get("UNY_STATE", "~/.uny/state"))
@@ -465,6 +474,8 @@ def make_handler(agent: UnyAgent, llm: LLMClient) -> Any:
 
     def handler(chat_id: int, text: str) -> str:
         stripped = text.strip()
+        if stripped.lower().split('@')[0] in ('/start', '/help'):
+            return HELP_TEXT
         if stripped.startswith("__VOICE__"):  # voice note: transcribe, then act on the words
             from .voice import transcribe_audio
 
