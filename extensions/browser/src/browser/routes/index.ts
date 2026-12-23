@@ -4,6 +4,7 @@ import {
   normalizeOptionalString,
   readNonBlankString,
 } from "aurotrone/plugin-sdk/string-coerce-runtime";
+import { detectCaptchaKind, handoffCaptcha } from "../captcha-handoff.js";
 import { BrowserProfileUnavailableError } from "../errors.js";
 import { assertBrowserNavigationResultAllowed } from "../navigation-guard.js";
 import {
@@ -207,6 +208,25 @@ export function registerBrowserRoutes(registrar: BrowserRouteRegistrar, ctx: Bro
     },
     EXISTING_SESSION_LIMITS.text,
   );
+
+  // A challenge is photographed and handed over, never solved: the answer is the user's to give.
+  register("get", "/captcha", "captcha check", () => async (pw, target, signal) => {
+    const markup = await pw.evaluateViaPlaywright({
+      ...target,
+      signal,
+      timeoutMs: 15_000,
+      fn: `() => {
+        const root = document.documentElement;
+        return root ? root.outerHTML.slice(0, 200000) : "";
+      }`,
+    });
+    noteBrowserPageAccess("read");
+    const kind = detectCaptchaKind(typeof markup === "string" ? markup : "");
+    if (!kind) {
+      return { status: "clear" as const, kind: null };
+    }
+    return handoffCaptcha({ kind });
+  });
 
   register("get", "/dialogs", "dialog state", () => async (pw, target, signal) => ({
     browserState: await pw.getObservedBrowserStateViaPlaywright({ ...target, signal }),
