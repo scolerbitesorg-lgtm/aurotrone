@@ -39,7 +39,7 @@ def handle_file_task(text: str) -> str:
     """File banane/padhne ka simple request seedha chalao; warna None."""
     text = (text or "").strip()
     text = re.sub(r"^(?:ek\s+)?file\s+(?:banao|bana\s*do|bana|create)\s+", "", text, flags=re.I)
-    if not text or len(text) > 400:
+    if not text or len(text) > 1500:
         return None
     m = _CREATE.search(text)
     if m:

@@ -32,3 +32,8 @@ def test_create_ek_file_banao():
     from uny import filetask
     out = filetask.handle_file_task("ek file banao abc1.txt jisme likho: x, y")
     assert out and "abc1.txt" in out and "x" in out
+
+def test_long_create_still_handled():
+    from uny import filetask
+    out = filetask.handle_file_task("ek file banao long1.txt jisme likho: " + "x" * 500)
+    assert out and "long1.txt" in out
