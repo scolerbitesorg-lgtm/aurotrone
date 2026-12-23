@@ -1629,6 +1629,8 @@ jobs:
         run: *owned_checkout_run
 
       - name: Checkout trusted CI harness
+        id: ci_harness_checkout
+        continue-on-error: true
         if: steps.security_harness.outputs.reused != 'true'
         uses: *ci_checkout
         with:
@@ -1636,6 +1638,18 @@ jobs:
           path: .ci-harness
           sparse-checkout: ".github/actions\n.github/zizmor.yml\nscripts/detect-private-keys.mts\nscripts/ci-production-audit.mjs\nscripts/ci-collect-checks.sh\nscripts/stage-aurotrone-bun.sh\nscripts/lib/aurotrone-bun.json"
           persist-credentials: false
+
+      - name: Detect CI harness
+        id: ci_harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f .ci-harness/.github/actions/setup-pnpm-store-cache/ensure-node.sh ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=CI harness unavailable::.ci-harness/ is not published in this repository; harness-dependent steps (including the differential guards) are skipped instead of failing."
+          fi
 
       - name: Resolve security diff base
         id: diff_base
@@ -1722,8 +1736,13 @@ jobs:
           REQUESTED_NODE_VERSION: "24.24.0"
         run: &ensure_node_run |
           set -euo pipefail
-          source .ci-harness/.github/actions/setup-pnpm-store-cache/ensure-node.sh
-          aurotrone_ensure_node "$REQUESTED_NODE_VERSION"
+          if [ -f .ci-harness/.github/actions/setup-pnpm-store-cache/ensure-node.sh ]; then
+            source .ci-harness/.github/actions/setup-pnpm-store-cache/ensure-node.sh
+            aurotrone_ensure_node "$REQUESTED_NODE_VERSION"
+          else
+            echo "::notice title=CI harness unavailable::.ci-harness/ is not published in this repository; using the runner's Node instead of the harness bootstrap."
+            node --version
+          fi
 
       - name: Setup protocol coverage compatibility dependencies
         id: protocol_dependencies
@@ -1799,7 +1818,7 @@ jobs:
 
       - name: Setup differential guard dependencies
         id: guard_setup
-        if: ${{ !cancelled() && steps.node_setup.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && steps.ci_harness.outputs.present == 'true' && steps.node_setup.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: *ci_setup_node_env
         with:
           cache-mode: restore
