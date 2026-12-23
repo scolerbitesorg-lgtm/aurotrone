@@ -6,6 +6,7 @@ voice mangne par voice hi de aur kabhi user ban ke baat na kare.
 
 from __future__ import annotations
 
+import os
 import re
 
 _VOICE_ASK_RE = re.compile(
@@ -142,3 +143,24 @@ def drop_unsolicited_identity(reply: str, user_text: str) -> str:
         return reply
     out = re.sub(r"\s{2,}", " ", _IDENTITY_SENT.sub("", reply)).strip()
     return out or reply
+
+
+_CLAIM_PATH = re.compile(r"/[A-Za-z0-9_./-]+[.][A-Za-z0-9]+")
+
+
+def scrub_file_claims(reply: str) -> str:
+    """Reply me jo file path claim hua hai, wo disk pe hai ya nahi - check karo."""
+    if not reply:
+        return reply
+    missing = [q for q in _CLAIM_PATH.findall(reply) if not os.path.exists(q)]
+    if not missing:
+        return reply
+    return ("Bhai, wo file actually nahi bani - main galat path bata rahi thi. "
+            "Dobara bolo jaise: notes.txt banao jisme alpha likho")
+
+
+_dsi_orig = drop_unsolicited_identity
+
+
+def drop_unsolicited_identity(reply: str, user_text: str) -> str:  # noqa: F811
+    return scrub_file_claims(_dsi_orig(reply, user_text))
