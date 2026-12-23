@@ -480,6 +480,10 @@ def make_handler(agent: UnyAgent, llm: LLMClient) -> Any:
         _file_reply = _file_task(stripped)
         if _file_reply:
             return _file_reply
+        from .quickmath import handle_math as _math_task
+        _math_reply = _math_task(stripped)
+        if _math_reply:
+            return _math_reply
         if stripped.startswith("__VOICE__"):  # voice note: transcribe, then act on the words
             from .voice import transcribe_audio
 
