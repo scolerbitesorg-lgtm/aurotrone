@@ -35,6 +35,7 @@ const unitFastCandidatePatterns = prepareGlobPatterns(
     "src/commands/**/*.test.ts",
     "src/compat/**/*.test.ts",
     "src/config/**/*.test.ts",
+    "src/decisions/**/*.test.ts",
     "src/daemon/**/*.test.ts",
     "src/hooks/**/*.test.ts",
     "src/image-generation/**/*.test.ts",
