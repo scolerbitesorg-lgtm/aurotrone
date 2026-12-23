@@ -474,6 +474,10 @@ def make_handler(agent: UnyAgent, llm: LLMClient) -> Any:
 
     def handler(chat_id: int, text: str) -> str:
         stripped = text.strip()
+        from .remind import handle_reminder as _reminder
+        _rem_reply = _reminder(stripped, agent, chat_id)
+        if _rem_reply:
+            return _rem_reply
         if stripped.lower().split('@')[0] in ('/start', '/help'):
             return HELP_TEXT
         from .filetask import handle_file_task as _file_task
