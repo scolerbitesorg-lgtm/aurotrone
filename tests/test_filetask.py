@@ -27,3 +27,8 @@ def test_read_missing_file_is_honest():
 
 def test_unrelated_text_ignored():
     assert handle_file_task("kal mausam kaisa rahega") is None
+
+def test_create_ek_file_banao():
+    from uny import filetask
+    out = filetask.handle_file_task("ek file banao abc1.txt jisme likho: x, y")
+    assert out and "abc1.txt" in out and "x" in out

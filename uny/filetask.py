@@ -5,7 +5,7 @@ import os
 import re
 
 _NAME = r"([A-Za-z0-9][A-Za-z0-9._-]{0,63}\.(?:txt|md|csv|json|log))"
-_CREATE = re.compile(r"^" + _NAME + r"\s*(?:banao|bana\s*do|bana|banade|create|likho)", re.I)
+_CREATE = re.compile(r"^" + _NAME + r"\b[^:]*?(?:banao|bana\s*do|bana|banade|create|likho)", re.I)
 _READ = re.compile(r"^" + _NAME + r"\s*(?:padho|padh|read|dikhao|kholo)", re.I)
 
 WORKDIR = "/tmp/uny_files"
@@ -38,6 +38,7 @@ def _find(name: str) -> str:
 def handle_file_task(text: str) -> str:
     """File banane/padhne ka simple request seedha chalao; warna None."""
     text = (text or "").strip()
+    text = re.sub(r"^(?:ek\s+)?file\s+(?:banao|bana\s*do|bana|create)\s+", "", text, flags=re.I)
     if not text or len(text) > 400:
         return None
     m = _CREATE.search(text)
