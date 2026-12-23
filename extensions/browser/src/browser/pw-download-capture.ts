@@ -3,6 +3,7 @@ import path from "node:path";
 import { sanitizeUntrustedFileName } from "aurotrone/plugin-sdk/security-runtime";
 import { readNonBlankString } from "aurotrone/plugin-sdk/string-coerce-runtime";
 import type { Download } from "playwright-core";
+import { discardRejectedDownload, verifyDownloadedFile } from "./download-guard.js";
 import type { BrowserDownloadCandidate, BrowserDownloadResult } from "./download-types.js";
 import { writeExternalFileWithinOutputRoot } from "./output-files.js";
 import { DEFAULT_DOWNLOAD_DIR } from "./paths.js";
@@ -70,6 +71,13 @@ export async function saveBrowserDownload(
     }
     throw error;
   });
+  // A download can "succeed" with an HTML sign-in page, a JSON error body or a zero-byte stub.
+  // Check the bytes before the path is handed on; a refused file is deleted, not left behind.
+  const verdict = await verifyDownloadedFile(savedPath, suggestedFilename).catch(() => undefined);
+  if (verdict && !verdict.ok) {
+    await discardRejectedDownload(savedPath);
+    throw new Error(`Download rejected: ${verdict.message}`);
+  }
   return { ...candidate, path: savedPath };
 }
 
