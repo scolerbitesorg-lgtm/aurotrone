@@ -38,6 +38,7 @@ export const pwAi = {
   getNetworkRequestsViaPlaywright: activity.getNetworkRequestsViaPlaywright,
   getPageErrorsViaPlaywright: activity.getPageErrorsViaPlaywright,
   getPageTextViaPlaywright: activity.getPageTextViaPlaywright,
+  evaluateViaPlaywright: interactionActions.evaluateViaPlaywright,
   highlightViaPlaywright: interactionActions.highlightViaPlaywright,
   navigateViaPlaywright: snapshot.navigateViaPlaywright,
   pdfViaPlaywright: snapshot.pdfViaPlaywright,

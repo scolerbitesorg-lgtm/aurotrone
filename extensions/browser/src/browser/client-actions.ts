@@ -16,6 +16,7 @@ import type {
   BrowserBatchActionResult,
 } from "./client-actions-types.js";
 import type { BrowserActRequest } from "./client-actions.types.js";
+import type { CaptchaKind } from "./captcha-handoff.js";
 import {
   browserClientTimeout,
   postBrowserJson,
@@ -237,6 +238,32 @@ export async function browserPageText(
     ...buildQuery({ targetId: opts.targetId, selector: opts.selector }),
     maxChars: opts.maxChars,
   });
+}
+
+export type BrowserCaptchaCheckResult = { ok: true; targetId: string; url?: string } & (
+  | { status: "clear"; kind: null }
+  | {
+      status: "handoff";
+      kind: CaptchaKind;
+      screenshotPath: string | null;
+      waitedSeconds: number;
+      message: string;
+      note: string;
+      reason?: string;
+    }
+);
+
+/** Reads the page markup and reports a challenge; it never answers one. */
+export async function browserCaptchaCheck(
+  baseUrl: BrowserClientTarget,
+  opts: BrowserActionOptions = {},
+): Promise<BrowserCaptchaCheckResult> {
+  return await readBrowserPageJson(
+    baseUrl,
+    "/captcha",
+    opts,
+    buildQuery({ targetId: opts.targetId }),
+  );
 }
 
 export async function browserEmulateSetting(

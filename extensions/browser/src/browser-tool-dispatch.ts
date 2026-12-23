@@ -30,12 +30,14 @@ import {
   wrapBrowserExternalText,
 } from "./browser-tool.snapshot.js";
 import { BROWSER_ACT_KIND_FACTS } from "./browser/act-kinds.js";
+import { describeCaptchaHandoff } from "./browser/captcha-handoff.js";
 import type { BrowserActionOk } from "./browser/client-actions-types.js";
 import {
   browserAct,
   browserArmDialog,
   browserArmFileChooser,
   browserNavigate,
+  browserCaptchaCheck,
   browserPdfSave,
   browserConsoleMessages,
   browserRequests,
@@ -564,6 +566,22 @@ export async function executeBrowserTabAction(context: {
       });
       if (result.download) {
         return formatted;
+      }
+      // A challenge stops the step here: it is handed to the user, never answered by the agent.
+      const captcha = await browserCaptchaCheck(target, {
+        targetId: navigatedTargetId,
+        profile,
+        signal,
+      }).catch(() => null);
+      if (captcha?.status === "handoff") {
+        return textResult(describeCaptchaHandoff(captcha), {
+          status: "handoff",
+          kind: captcha.kind,
+          screenshotPath: captcha.screenshotPath,
+          message: captcha.message,
+          note: captcha.note,
+          url: captcha.url,
+        });
       }
       return await appendNavigatedPageState({
         getConfig,
