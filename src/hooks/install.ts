@@ -362,6 +362,13 @@ async function installHookPackageFromDir(
     return { ok: false, error: `invalid package.json: ${String(err)}` };
   }
 
+  const pkgName = typeof manifest.name === "string" ? manifest.name : "";
+  const hookPackId = pkgName ? unscopedPackageName(pkgName) : path.basename(params.packageDir);
+  const hookIdError = validateHookId(hookPackId);
+  if (hookIdError) {
+    return { ok: false, error: hookIdError };
+  }
+
   const hooks = manifest[MANIFEST_KEY]?.hooks;
   if (!Array.isArray(hooks)) {
     return {
@@ -379,8 +386,6 @@ async function installHookPackageFromDir(
     };
   }
 
-  const pkgName = typeof manifest.name === "string" ? manifest.name : "";
-  const hookPackId = pkgName ? unscopedPackageName(pkgName) : path.basename(params.packageDir);
   const extensions = manifest[MANIFEST_KEY]?.extensions;
   const packageKind =
     params.packageKind ??
@@ -393,10 +398,6 @@ async function installHookPackageFromDir(
       ok: false,
       error: `hook package kind mismatch: expected ${params.expectedPackageKind}, got ${packageKind}`,
     };
-  }
-  const hookIdError = validateHookId(hookPackId);
-  if (hookIdError) {
-    return { ok: false, error: hookIdError };
   }
   if (params.expectedHookPackId && params.expectedHookPackId !== hookPackId) {
     return {
