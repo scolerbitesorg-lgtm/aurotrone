@@ -49,6 +49,33 @@ import type { VitestWorkerPreset } from "./vitest-worker-descriptor.mts";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const require = createRequire(import.meta.url);
 
+const DISABLED_WORKFLOW_DIRECTORY = ".github/workflows-disabled";
+const CANONICAL_WORKFLOW_PREFIX = ".github/workflows/";
+
+// This branch keeps its GitHub workflows in .github/workflows-disabled, while the preserved build
+// assets below still name the canonical .github/workflows paths. Resolve those names to the
+// disabled copy and say so out loud, instead of failing the whole compile with a bare ENOENT.
+function resolvePreservedAssetPath(asset: string): string {
+  const canonical = path.join(root, asset);
+  if (fs.existsSync(canonical)) {
+    return canonical;
+  }
+  if (asset.startsWith(CANONICAL_WORKFLOW_PREFIX)) {
+    const disabledRelative = path.posix.join(
+      DISABLED_WORKFLOW_DIRECTORY,
+      asset.slice(CANONICAL_WORKFLOW_PREFIX.length),
+    );
+    const disabled = path.join(root, disabledRelative);
+    if (fs.existsSync(disabled)) {
+      console.warn(
+        `[vitest-workers] ${asset} is not present on this branch; using ${disabledRelative} instead`,
+      );
+      return disabled;
+    }
+  }
+  return canonical;
+}
+
 async function compileVitestWorkerArtifacts(
   directory: string,
   preset: VitestWorkerPreset,
@@ -563,7 +590,7 @@ async function compileVitestWorkerArtifacts(
       (sourceAsset) => [sourceAsset, path.join("dist", legacyOutputPrefix, sourceAsset)] as const,
     ),
   ]) {
-    const source = path.join(root, asset);
+    const source = resolvePreservedAssetPath(asset);
     const destination = path.join(directory, relativeDestination);
     const contents = fs.readFileSync(source);
     const hash = hashVitestWorkerArtifact(contents);
