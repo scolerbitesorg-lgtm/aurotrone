@@ -10,6 +10,7 @@ minimumReleaseAge: 10080
 minimumReleaseAgeStrict: true
 
 minimumReleaseAgeExclude:
+  - "@openclaw/*"
   - "@aws-sdk/core"
   - "@smithy/core"
   - "@clawdbot/lobster"
