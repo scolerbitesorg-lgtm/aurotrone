@@ -64,6 +64,10 @@ overrides:
   "@anthropic-ai/sdk": 0.137.0
   "@anthropic-ai/vertex-sdk@0.22.0>google-auth-library": 11.3.4
   "@opentelemetry/core": 2.12.1
+  # One resources version: the Control UI bundle pulled 2.12.1 and 2.12.2 at once, and the
+  # control-ui-update-cache plugin refuses two module identities for the same package path
+  # (ui/config/control-ui-update-cache.ts).
+  "@opentelemetry/resources": 2.12.1
   "@opentelemetry/propagator-jaeger": 2.12.1
   "@aws-sdk/core": 3.982.2
   "@aws-sdk/credential-provider-node": 3.972.92
