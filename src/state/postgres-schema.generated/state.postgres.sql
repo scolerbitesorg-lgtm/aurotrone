@@ -130,6 +130,15 @@ CREATE TABLE "audit_identity_keys" (
   CHECK (("id" = 1))
 );
 
+CREATE TABLE "aurohub_promotion_claims" (
+  "slug" text COLLATE "C" NOT NULL,
+  "provider" text COLLATE "C",
+  "model_keys_json" text COLLATE "C" NOT NULL,
+  "ends_at_ms" bigint NOT NULL,
+  "claimed_at_ms" bigint NOT NULL,
+  PRIMARY KEY ("slug")
+);
+
 CREATE TABLE "backup_runs" (
   "id" text COLLATE "C" NOT NULL,
   "created_at" bigint NOT NULL,
@@ -228,15 +237,6 @@ CREATE TABLE "channel_pairing_requests" (
   "last_seen_at" text COLLATE "C" NOT NULL,
   "meta_json" text COLLATE "C",
   PRIMARY KEY ("channel_key", "account_id", "request_id")
-);
-
-CREATE TABLE "aurohub_promotion_claims" (
-  "slug" text COLLATE "C" NOT NULL,
-  "provider" text COLLATE "C",
-  "model_keys_json" text COLLATE "C" NOT NULL,
-  "ends_at_ms" bigint NOT NULL,
-  "claimed_at_ms" bigint NOT NULL,
-  PRIMARY KEY ("slug")
 );
 
 CREATE TABLE "config_health_entries" (
