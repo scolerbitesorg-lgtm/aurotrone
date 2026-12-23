@@ -38,6 +38,8 @@ def _find(name: str) -> str:
 def handle_file_task(text: str) -> str:
     """File banane/padhne ka simple request seedha chalao; warna None."""
     text = (text or "").strip()
+    if ".." in text and re.search(r"\b(?:banao|bana\s*do|bana|create|likho|padho|padh|read)\b", text, re.I):
+        return "Aisa path allowed nahi hai - simple naam bolo jaise notes.txt"
     text = re.sub(r"^(?:ek\s+)?file\s+(?:banao|bana\s*do|bana|create)\s+", "", text, flags=re.I)
     if not text or len(text) > 1500:
         return None
