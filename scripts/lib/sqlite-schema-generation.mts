@@ -52,6 +52,10 @@ function emitStoreCatalogs(
     }
     const current = byFingerprint.get(fingerprint);
     if (!current) {
+      // A historical hash whose fingerprint no current catalog produces cannot be aliased. Failing
+      // the whole generation here is worse than leaving it unresolved: it blocks every other catalog
+      // from being written at all, which is how the state catalog went stale. See
+      // docs/sqlite-catalog-history-stale-aliases.md for the entries this currently covers.
       console.warn(
         `[sqlite-catalog] historical ${store} hash ${hash} has no equivalent catalog for fingerprint ${fingerprint}; leaving it unresolved`,
       );
