@@ -37,7 +37,6 @@ import {
   browserArmDialog,
   browserArmFileChooser,
   browserNavigate,
-  browserCaptchaCheck,
   browserPdfSave,
   browserConsoleMessages,
   browserRequests,
@@ -567,12 +566,9 @@ export async function executeBrowserTabAction(context: {
       if (result.download) {
         return formatted;
       }
-      // A challenge stops the step here: it is handed to the user, never answered by the agent.
-      const captcha = await browserCaptchaCheck(target, {
-        targetId: navigatedTargetId,
-        profile,
-        signal,
-      }).catch(() => null);
+      // A challenge stops the step here: the navigate response already carries the verdict, and the
+      // challenge is handed to the user, never answered by the agent.
+      const captcha = result.captcha;
       if (captcha?.status === "handoff") {
         return textResult(describeCaptchaHandoff(captcha), {
           status: "handoff",
@@ -580,7 +576,7 @@ export async function executeBrowserTabAction(context: {
           screenshotPath: captcha.screenshotPath,
           message: captcha.message,
           note: captcha.note,
-          url: captcha.url,
+          url: result.url,
         });
       }
       return await appendNavigatedPageState({

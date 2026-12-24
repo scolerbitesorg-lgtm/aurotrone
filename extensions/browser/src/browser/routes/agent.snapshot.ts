@@ -5,6 +5,7 @@ import {
   saveMediaBuffer,
 } from "aurotrone/plugin-sdk/media-runtime";
 import { resolveBrowserNavigationTimeoutMs } from "../act-policy.js";
+import { detectCaptchaKind, handoffCaptcha, type CaptchaHandoff } from "../captcha-handoff.js";
 import { assertCdpDocumentAllowed, type CdpDocumentIdentities } from "../cdp-page-session.js";
 import { resolveCdpControlPolicy } from "../cdp-reachability-policy.js";
 import {
@@ -115,6 +116,25 @@ async function saveBrowserScreenshot(capture: ScreenshotCapture, type: "png" | "
   };
 }
 
+// The navigation response carries the challenge verdict, so the caller never asks a second time.
+const CAPTCHA_MARKUP_PROBE = `() => {
+  const root = document.documentElement;
+  return root ? root.outerHTML.slice(0, 200000) : "";
+}`;
+
+async function detectNavigationCaptcha(
+  evaluate: () => Promise<unknown>,
+): Promise<CaptchaHandoff | undefined> {
+  try {
+    const markup = await evaluate();
+    noteBrowserPageAccess("read");
+    const kind = detectCaptchaKind(typeof markup === "string" ? markup : "");
+    return kind ? handoffCaptcha({ kind }) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function registerBrowserAgentSnapshotRoutes(
   app: BrowserRouteRegistrar,
   ctx: BrowserRouteContext,
@@ -188,7 +208,23 @@ export function registerBrowserAgentSnapshotRoutes(
             operationTargetId: result.targetId,
             resolveRelayTarget,
           });
-          res.json({ ok: true, ...result, targetId: currentTargetId });
+          const captcha = await detectNavigationCaptcha(
+            async () =>
+              await pw.evaluateViaPlaywright({
+                cdpUrl,
+                cdpPolicy,
+                targetId: tab.targetId,
+                signal,
+                timeoutMs: 15_000,
+                fn: CAPTCHA_MARKUP_PROBE,
+              }),
+          );
+          res.json({
+            ok: true,
+            ...result,
+            targetId: currentTargetId,
+            ...(captcha ? { captcha } : {}),
+          });
         } finally {
           await resolveRelayTarget?.release();
         }

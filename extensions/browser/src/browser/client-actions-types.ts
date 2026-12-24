@@ -1,3 +1,4 @@
+import type { CaptchaHandoff } from "./captcha-handoff.js";
 import type { BrowserDownloadResult } from "./download-types.js";
 import type { AnnotationItem } from "./screenshot-annotate.js";
 
@@ -22,6 +23,8 @@ export type BrowserActionTabResult = {
   targetId: string;
   url?: string;
   download?: BrowserDownloadResult;
+  // A navigation reports a challenge it saw, so callers never need a second request to ask.
+  captcha?: CaptchaHandoff;
 };
 
 export type BrowserActionPathResult = {
