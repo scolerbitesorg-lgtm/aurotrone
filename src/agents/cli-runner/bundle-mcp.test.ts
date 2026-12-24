@@ -283,7 +283,9 @@ describe("prepareCliBundleMcpConfig", () => {
     ]);
     expect(prepared.mcpConfigHash).toMatch(/^[0-9a-f]{64}$/);
     expect(prepared.mcpResumeHash).toMatch(/^[0-9a-f]{64}$/);
-    expect(Object.keys(raw.mcpServers ?? {}).toSorted()).toEqual(["bundleProbe", "aurotrone"]);
+    // Sorted, so this is a set check rather than an order check: the relabelled server name sorts
+    // before bundleProbe.
+    expect(Object.keys(raw.mcpServers ?? {}).toSorted()).toEqual(["aurotrone", "bundleProbe"]);
     expect(raw.mcpServers?.aurotrone?.url).toBe("http://127.0.0.1:23119/mcp");
     expect(raw.mcpServers?.aurotrone?.headers?.Authorization).toBe("Bearer lb-tk-123");
     expect(raw.mcpServers?.aurotrone?.headers?.["x-aurotrone-cli-capture-key"]).toBe("");
