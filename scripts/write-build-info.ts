@@ -137,14 +137,18 @@ export function resolveBuildInfo(options: ResolveBuildInfoOptions = {}): BuildIn
   if (releaseFlag && releaseFlag !== "1") {
     throw new Error("AUROTRONE_CONTROL_UI_RELEASE_BUILD must be 1 when set");
   }
-  // The build id is derived from this build's own version, commit and timestamp. An env override
-  // would let a stale id from an earlier build ride along, so it is deliberately not read.
-  const buildId = normalizeControlUiBuildInfo({
+  // An id the build itself was handed wins: the postbuild is the build, and its orchestrator sets
+  // this when it already owns the identity. Only an absent override falls back to the derived id,
+  // which is why a stray id from another build cannot ride along silently here.
+  const explicitBuildId = env.AUROTRONE_CONTROL_UI_BUILD_ID?.trim();
+  const derivedBuildId = normalizeControlUiBuildInfo({
     version: readPackageVersion(rootDir),
     commit,
     builtAt,
     release: releaseFlag === "1",
   }).buildId;
+  const buildId =
+    explicitBuildId && explicitBuildId.length <= 96 ? explicitBuildId : derivedBuildId;
 
   return {
     version: readPackageVersion(rootDir),
