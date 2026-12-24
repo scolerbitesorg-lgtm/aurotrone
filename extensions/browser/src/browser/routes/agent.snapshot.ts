@@ -175,7 +175,23 @@ export function registerBrowserAgentSnapshotRoutes(
             signal,
           });
           await assertBrowserNavigationResultAllowed({ url: result.url, ...ssrfPolicyOpts });
-          return res.json({ ok: true, targetId: tab.targetId, ...result });
+          // This branch has no raw markup, so the aria text of the page it just landed on stands in
+          // for it; the detector and the handoff are the same ones the Playwright branch uses.
+          const captcha = await detectNavigationCaptcha(async () => {
+            const root = await takeChromeMcpSnapshot({
+              profileName: profileCtx.profile.name,
+              profile: profileCtx.profile,
+              targetId: tab.targetId,
+              signal,
+            });
+            return buildChromeMcpRouteSnapshot({ root }).snapshot;
+          });
+          return res.json({
+            ok: true,
+            targetId: tab.targetId,
+            ...result,
+            ...(captcha ? { captcha } : {}),
+          });
         }
         const pw = await requirePwAi(res, "navigate");
         if (!pw) {
