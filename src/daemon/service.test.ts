@@ -529,8 +529,18 @@ describe("startGatewayService", () => {
             programArguments: ["node", "--import", "tsx", program, "node", "run"],
           })),
         });
+        if (kind === "temporary") {
+          // "Temporary" describes a file that exists only for the lifetime of a build; a path
+          // that is not there at all is reported as missing, so the fixture has to exist.
+          await fs.mkdir(path.dirname(program), { recursive: true });
+          await fs.writeFile(program, "");
+        }
 
-        const result = await startGatewayService(service, startArgs);
+        const result = await startGatewayService(service, startArgs).finally(async () => {
+          if (kind === "temporary") {
+            await fs.rm(path.dirname(program), { recursive: true, force: true });
+          }
+        });
 
         expect.soft(result).toMatchObject({
           outcome: "repair-required",

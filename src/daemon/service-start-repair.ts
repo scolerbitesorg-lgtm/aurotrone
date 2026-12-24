@@ -40,20 +40,22 @@ export function collectGatewayServiceStartRepairIssues(
       continue;
     }
     const resolved = path.resolve(candidate);
-    if (TEMP_PROGRAM_ROOTS.some((root) => isPathInside(root, resolved))) {
-      issues.push({
-        message: `service command points at a temporary path: ${candidate}`,
-      });
-      continue;
-    }
     try {
       fs.accessSync(candidate);
     } catch (error) {
+      // A path that is not there is missing first; "temporary" describes a file that exists
+      // only for the lifetime of a build, which is a different repair.
       issues.push({
         message: `service command points at a missing path: ${candidate}`,
         ...(candidate === entrypoint && isMissingPathError(error)
           ? { missingEntrypoint: entrypoint }
           : {}),
+      });
+      continue;
+    }
+    if (TEMP_PROGRAM_ROOTS.some((root) => isPathInside(root, resolved))) {
+      issues.push({
+        message: `service command points at a temporary path: ${candidate}`,
       });
     }
   }
