@@ -190,24 +190,23 @@ export class ModuleGraph {
         /^const target = new URL\("\.\/([\w.-]+\.m?js)", import\.meta\.url\)\.href;$/m,
       )?.[1];
       if (
-        !delegatedTarget &&
         this.sourceDir === undefined &&
         path.basename(file) === "io.runtime.js" &&
+        delegatedTarget &&
         info.exports.has("createConfigIO") &&
         source.includes("select(")
       ) {
-        throw new Error(
-          `Cannot determine the config runtime alias target in ${file}: ` +
-            "the const target = new URL(...) declaration is missing or unreadable",
-        );
-      }
-      if (
-        this.sourceDir === undefined &&
-        path.basename(file) === "io.runtime.js" &&
-        delegatedTarget
-      ) {
         const targetFile = path.join(path.dirname(file), delegatedTarget);
-        const targetSource = fs.readFileSync(targetFile, "utf8");
+        let targetSource: string;
+        try {
+          targetSource = fs.readFileSync(targetFile, "utf8");
+        } catch (error) {
+          throw new Error(
+            `Cannot determine the config runtime alias target in ${file}: ` +
+              `${delegatedTarget} cannot be read ` +
+              `(${error instanceof Error ? error.message : String(error)})`,
+          );
+        }
         if (
           isUpdateConfigRuntimeAlias(
             source,
