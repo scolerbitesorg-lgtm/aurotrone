@@ -11,6 +11,12 @@ import * as harness from "./pw-tools-core.test-harness.js";
 const expectedUrl = "http://127.0.0.1/inline.png";
 import { downloadCurrentDocumentViaPlaywright } from "./pw-tools-core.downloads.js";
 
+// A real 1x1 PNG: the download guard refuses plain text saved under a .png name.
+const INLINE_PNG_BYTES = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
 harness.installPwToolsCoreTestHooks();
 const privateNetwork = { dangerouslyAllowPrivateNetwork: true };
 const redirectError = "download redirects cannot be inspected";
@@ -52,7 +58,7 @@ function makeDownload(url = expectedUrl, beforeTrigger = () => {}) {
   const download = {
     url: () => url,
     suggestedFilename: () => "inline.png",
-    saveAs: vi.fn(async (destination: string) => fs.writeFile(destination, "exact asset bytes")),
+    saveAs: vi.fn(async (destination: string) => fs.writeFile(destination, INLINE_PNG_BYTES)),
     cancel: vi.fn(async () => {}),
   };
   evaluate.mockImplementationOnce(async () => {
@@ -70,7 +76,7 @@ it("keeps the preview URL and publishes exact bytes under the managed root", asy
   });
   expect(result).toMatchObject({ url: download.url(), suggestedFilename: "inline.png" });
   expect(path.dirname(result.path)).toBe(rootDir);
-  expect(await fs.readFile(result.path, "utf8")).toBe("exact asset bytes");
+  expect(await fs.readFile(result.path)).toEqual(INLINE_PNG_BYTES);
   expect(currentUrl).toBe(expectedUrl);
   expect(download.cancel).not.toHaveBeenCalled();
 });

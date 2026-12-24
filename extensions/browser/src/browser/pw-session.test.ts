@@ -219,8 +219,8 @@ describe("pw-session ensurePageState", () => {
   it("stores unmanaged downloads under unique managed paths", async () => {
     const { send } = observedPage();
 
-    const saveAsA = saveContents("download-a");
-    const saveAsB = saveContents("download-b");
+    const saveAsA = saveContents("%PDF-1.4 download-a");
+    const saveAsB = saveContents("%PDF-1.4 download-b");
     const downloadA = send("report.pdf", saveAsA, "");
     const downloadB = send("report.pdf", saveAsB, "");
 
@@ -242,8 +242,8 @@ describe("pw-session ensurePageState", () => {
       expect(path.isAbsolute(relativeStagedPath)).toBe(false);
       await expect(fs.access(path.dirname(savedPath))).rejects.toMatchObject({ code: "ENOENT" });
     }
-    await expect(fs.readFile(managedPathA ?? "", "utf8")).resolves.toBe("download-a");
-    await expect(fs.readFile(managedPathB ?? "", "utf8")).resolves.toBe("download-b");
+    await expect(fs.readFile(managedPathA ?? "", "utf8")).resolves.toBe("%PDF-1.4 download-a");
+    await expect(fs.readFile(managedPathB ?? "", "utf8")).resolves.toBe("%PDF-1.4 download-b");
   });
 
   it("suppresses unmanaged download save rejections until path is awaited", async () => {

@@ -182,7 +182,7 @@ describe("pw-tools-core", () => {
       });
       setPwToolsCoreCurrentRefLocator({ click });
 
-      const saveAs = writer("report-content");
+      const saveAs = writer("%PDF-1.4 report-content");
       const download = downloadEvent(saveAs, "report.pdf");
 
       const targetPath = path.join(tempDir, " report.pdf ");
@@ -204,7 +204,7 @@ describe("pw-tools-core", () => {
       await harness.deliver(download);
 
       const res = await p;
-      await expectAtomicDownloadSave({ saveAs, targetPath, content: "report-content" });
+      await expectAtomicDownloadSave({ saveAs, targetPath, content: "%PDF-1.4 report-content" });
       await expect(fs.realpath(res.path)).resolves.toBe(await fs.realpath(targetPath));
       await expect(fs.readFile(neighborPath, "utf8")).resolves.toBe("existing neighbor");
     }),
