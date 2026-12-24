@@ -54,7 +54,7 @@ export const ROLE_SLOTS = {
   // follows them instead of leading. One model never appears twice on different keys: the second copy
   // only buys the same timeout again.
   chat: [['groq', 'openai/gpt-oss-120b'], ['nvidia', 'minimaxai/minimax-m3.1-flash'], ['groq', 'qwen/qwen3.8-27b'], ['nvidia', 'nvidia/nemotron-3.5-super-vl-120b-a12b'], ['cohere', null], ['nvidia', 'nvidia/nemotron-3-ultra-550b-a55b'], ['openrouter', null]],
-  agent: [['nvidia', 'nvidia/nemotron-3.5-super-vl-120b-a12b'], ['nvidia2', 'nvidia/nemotron-3.5-super-vl-120b-a12b'], ['groq', 'openai/gpt-oss-120b'], ['nvidia', 'minimaxai/minimax-m3.1-flash'], ['cohere', null], ['nvidia', 'nvidia/nemotron-3-ultra-550b-a55b'], ['openrouter', null]],
+  agent: [['nvidia', 'nvidia/nemotron-3.5-super-vl-120b-a12b'], ['groq', 'openai/gpt-oss-120b'], ['nvidia', 'minimaxai/minimax-m3.1-flash'], ['cohere', null], ['nvidia', 'nvidia/nemotron-3-ultra-550b-a55b'], ['openrouter', null]],
   vision: [['nvidia', 'nvidia/nemotron-3.5-bolt-e4b'], ['nvidia', 'nvidia/nemotron-3.5-super-vl-120b-a12b']],
 };
 // Gemini keys join the chat and agent ladders right after the primary slot: a free key is worth a
@@ -120,7 +120,7 @@ export async function chat(messages, opts = {}) {
       rlog(`${p.id} failed (${String(why).slice(0, 60)}) stage=provider after ${Date.now() - t0}ms, cooling ${wait}s${fixed ? ' model=' + fixed : ''}`);
       errs.push(`${p.id}${fixed ? ':' + fixed.split('/').pop() : ''}:${why}`); throw new Error(why);
     };
-    const limit = AbortSignal.timeout(opts.timeoutMs || (role === 'chat' ? 7000 : 30000));
+    const limit = AbortSignal.timeout(opts.timeoutMs || (role === 'vision' ? 30000 : 7000));
     const sig = ac ? AbortSignal.any([ac.signal, limit]) : limit;
     try {
       model = fixed || (await pickModel(p));
