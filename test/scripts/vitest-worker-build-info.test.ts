@@ -28,7 +28,12 @@ it("inherits complete host identity ahead of checkout and environment hints", as
     fs.mkdirSync(path.join(root, "dist"));
     fs.writeFileSync(path.join(root, "package.json"), '{"version":"2026.11.20"}');
     fs.writeFileSync(path.join(root, "dist/build-info.json"), JSON.stringify(host));
-    expect(resolveVitestWorkerBuildInfo(root, overrides)).toEqual(host);
+    // The host's own id is kept as buildId, and derivedBuildId records the derivation it
+    // matched, so a stale environment id can never erase what the artifact was.
+    expect(resolveVitestWorkerBuildInfo(root, overrides)).toEqual({
+      ...host,
+      derivedBuildId: host.buildId,
+    });
   });
 });
 
@@ -44,6 +49,8 @@ it("keeps source-only build synthesis when host metadata is absent", async ({ on
       builtAt: overrides.AUROTRONE_BUILD_TIMESTAMP,
       modelCatalogUpdatedAt: overrides.AUROTRONE_BUILD_TIMESTAMP,
       buildId: overrides.AUROTRONE_CONTROL_UI_BUILD_ID,
+      // version-commit12-timestamp, with the timestamp's colons flattened by the id normalizer.
+      derivedBuildId: "2026.11.20-bbbbbbbbbbbb-2026-11-02T00-00-00.000Z",
     });
   });
 });
