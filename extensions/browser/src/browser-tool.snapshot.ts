@@ -259,6 +259,10 @@ export async function executeSnapshotAction(params: {
     refsFallback = "role";
     snapshot = await readSnapshot({ ...snapshotQuery, refs: "role" });
   }
+  // Every non-ai path reads snapshot.nodes; a response without one used to crash on `.length`.
+  if (snapshot.format !== "ai" && !Array.isArray(snapshot.nodes)) {
+    throw new Error("browser snapshot response carried no node list for a non-ai snapshot");
+  }
   await params.onTabActivity?.(readStringValue(snapshot.targetId) ?? targetId);
   const identity = { format: snapshot.format, targetId: snapshot.targetId, url: snapshot.url };
   const dialogState = {
