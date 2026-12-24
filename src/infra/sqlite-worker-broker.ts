@@ -68,8 +68,54 @@ import { trackWorkerRequest, type WorkerRequestObservation } from "./worker-requ
 
 const MAX_STORES = 64;
 const MAX_QUEUED_COMMAND_BYTES = 64 * 1024 * 1024;
-export const SQLITE_WORKER_MAX_REQUESTS_PER_WORKER = 128;
-const SQLITE_WORKER_MAX_QUEUED_BYTES = 256 * 1024 * 1024;
+const DEFAULT_SQLITE_WORKER_MAX_REQUESTS_PER_WORKER = 128;
+const MIN_SQLITE_WORKER_MAX_REQUESTS_PER_WORKER = 1;
+const MAX_SQLITE_WORKER_MAX_REQUESTS_PER_WORKER = 4_096;
+const DEFAULT_SQLITE_WORKER_MAX_QUEUED_BYTES = 256 * 1024 * 1024;
+const MIN_SQLITE_WORKER_MAX_QUEUED_BYTES = 64 * 1024 * 1024;
+const MAX_SQLITE_WORKER_MAX_QUEUED_BYTES = 4 * 1024 * 1024 * 1024;
+
+function readBoundedPositiveInt(
+  raw: string | undefined,
+  fallback: number,
+  minimum: number,
+  maximum: number,
+): number {
+  const parsed = Number.parseInt((raw ?? "").trim(), 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return fallback;
+  }
+  return Math.min(Math.max(parsed, minimum), maximum);
+}
+
+// Defaults are the contract: only a heavier host should raise them through the environment.
+export const SQLITE_WORKER_MAX_REQUESTS_PER_WORKER = readBoundedPositiveInt(
+  process.env.AUROTRONE_SQLITE_WORKER_MAX_REQUESTS_PER_WORKER,
+  DEFAULT_SQLITE_WORKER_MAX_REQUESTS_PER_WORKER,
+  MIN_SQLITE_WORKER_MAX_REQUESTS_PER_WORKER,
+  MAX_SQLITE_WORKER_MAX_REQUESTS_PER_WORKER,
+);
+const SQLITE_WORKER_MAX_QUEUED_BYTES = readBoundedPositiveInt(
+  process.env.AUROTRONE_SQLITE_WORKER_MAX_QUEUED_BYTES,
+  DEFAULT_SQLITE_WORKER_MAX_QUEUED_BYTES,
+  MIN_SQLITE_WORKER_MAX_QUEUED_BYTES,
+  MAX_SQLITE_WORKER_MAX_QUEUED_BYTES,
+);
+
+function queueCapacityError(
+  limit: "bytes" | "requests",
+  current: number,
+  maximum: number,
+): SqliteWorkerError {
+  const detail =
+    limit === "bytes"
+      ? `${current} of ${maximum} queued bytes`
+      : `${current} of ${maximum} queued requests`;
+  return new SqliteWorkerError(
+    `SQLite worker queue capacity reached (${limit} limit): ${detail}`,
+    "overloaded",
+  );
+}
 
 function captureSqliteWorkerRetirementReaders(
   actor: Actor,
@@ -504,7 +550,13 @@ export class SqliteWorkerBroker {
         this.bytes + this.inputAdmission.retainedBytes + reservedBytes >
           SQLITE_WORKER_MAX_QUEUED_BYTES)
     ) {
-      return reject(new SqliteWorkerError("SQLite worker queue capacity reached", "overloaded"));
+      return reject(
+        queueCapacityError(
+          "bytes",
+          this.bytes + this.inputAdmission.retainedBytes + reservedBytes,
+          SQLITE_WORKER_MAX_QUEUED_BYTES,
+        ),
+      );
     }
     if (
       body.type !== "close" &&
@@ -512,7 +564,13 @@ export class SqliteWorkerBroker {
         (!admitted && this.waiters.has(slot)))
     ) {
       if (activeInput || this.draining) {
-        return reject(new SqliteWorkerError("SQLite worker queue capacity reached", "overloaded"));
+        return reject(
+          queueCapacityError(
+            "requests",
+            this.requests.get(slot) ?? 0,
+            SQLITE_WORKER_MAX_REQUESTS_PER_WORKER,
+          ),
+        );
       }
       return this.waitForCapacity(slot, body, bytes, options, observation);
     }
@@ -593,7 +651,11 @@ export class SqliteWorkerBroker {
         let failure = error;
         if (failure === undefined && Date.now() - started >= ADMISSION_TIMEOUT_MS) {
           this.warnAdmission(this.waiters.get(slot)?.size ?? 0, Date.now() - started);
-          failure = new SqliteWorkerError("SQLite worker queue capacity reached", "overloaded");
+          failure = queueCapacityError(
+            "requests",
+            waiters.size,
+            SQLITE_WORKER_MAX_REQUESTS_PER_WORKER,
+          );
         }
         if (failure !== undefined) {
           observation.completed();
@@ -605,7 +667,9 @@ export class SqliteWorkerBroker {
       const abort = () => resume(signal?.reason ?? new Error("SQLite worker operation canceled"));
       const timer = setTimeout(() => {
         this.warnAdmission(this.waiters.get(slot)?.size ?? 0, Date.now() - started);
-        resume(new SqliteWorkerError("SQLite worker queue capacity reached", "overloaded"));
+        resume(
+          queueCapacityError("requests", waiters.size, SQLITE_WORKER_MAX_REQUESTS_PER_WORKER),
+        );
       }, ADMISSION_TIMEOUT_MS);
       const releaseInput = this.inputAdmission.retain(bytes);
       waiters.add(resume);

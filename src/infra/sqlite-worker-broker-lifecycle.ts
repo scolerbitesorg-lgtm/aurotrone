@@ -172,7 +172,10 @@ export function createSqliteWorkerLifecycle({
           ),
           SQLITE_WORKER_ADMISSION_TIMEOUT_MS,
           () => {
-            throw new SqliteWorkerError("SQLite worker queue capacity reached", "overloaded");
+            throw new SqliteWorkerError(
+              `SQLite worker queue capacity reached (workers busy): ${available.length} of ${limits.maxWorkers} workers in use`,
+              "overloaded",
+            );
           },
           {
             signal: options.signal,
