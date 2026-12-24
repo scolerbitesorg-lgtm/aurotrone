@@ -56,7 +56,7 @@ ${optionCases}
     : "";
   return `
 _${rootCmd}_completion() {
-    local cur opts command_path candidate_path value_options word flag i j cword remaining_line word_prefix
+    local cur opts command_path candidate_path value_options word flag i j cword remaining_line word_prefix fragment_end fragment_tail
     local character next_character quote prefix_length word_length
     local choice_flag choice_prefix choice_completion_prefix short_group short_flag short_index
     local required_value_options options_ended=0 operand_flag="" literal_opts=""
@@ -73,13 +73,25 @@ _${rootCmd}_completion() {
     COMPREPLY=()
     remaining_line="\${COMP_LINE}"
     # Readline can group adjacent wordbreaks, including a redirection and '=' or ':'.
-    for word in "\${COMP_WORDS[@]:0:COMP_CWORD+1}"; do
+    for ((i = 0; i <= COMP_CWORD; i++)); do
+        ((i < \${#COMP_WORDS[@]})) || break
+        word="\${COMP_WORDS[i]}"
         word_length=\${#word}
         remaining_line="\${remaining_line#*"\${word}"}"
-        # Trim the original span before splitting; COMP_WORDS can extend past the cursor.
-        prefix_length=$((\${#word} + COMP_POINT - \${#COMP_LINE} + \${#remaining_line}))
-        if ((prefix_length < \${#word})); then
-            word="\${word:0:prefix_length}"
+        if ((i == COMP_CWORD)); then
+            # Trim the current word before the cursor; COMP_WORDS can extend past it.
+            prefix_length=$((\${#word} + COMP_POINT - \${#COMP_LINE} + \${#remaining_line}))
+            # Readline's $2 is the fragment before the cursor, so it always ends the typed span.
+            if [[ -n "$2" && "\${word}" == *"$2"* ]]; then
+                fragment_tail="\${word#*"$2"}"
+                fragment_end=$((\${#word} - \${#fragment_tail}))
+                ((fragment_end > prefix_length)) && prefix_length=\${fragment_end}
+            fi
+            ((prefix_length > \${#word})) && prefix_length=\${#word}
+            ((prefix_length < 0)) && prefix_length=0
+            if ((prefix_length < \${#word})); then
+                word="\${word:0:prefix_length}"
+            fi
         fi
         if [[ \${word} =~ ^([=:]*)\${redirection_re}([=:]*)$ ]]; then
             [[ -n \${BASH_REMATCH[1]} ]] && shell_words+=("\${BASH_REMATCH[1]}")
@@ -88,7 +100,6 @@ _${rootCmd}_completion() {
         else
             shell_words+=("\${word}")
         fi
-        ((prefix_length < word_length)) && break
     done
     remaining_line="\${COMP_LINE}"
     # Rejoin '=' and ':' wordbreaks, preserving redirections and whitespace boundaries.
