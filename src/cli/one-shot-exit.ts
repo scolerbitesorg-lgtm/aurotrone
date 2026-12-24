@@ -6,6 +6,14 @@ import { defaultRuntime, ExitError, restoreRuntimeTerminalState } from "../runti
 import { waitForPendingCliDisposers } from "./runtime-cleanup.js";
 import { waitForCliSignalExit } from "./signal-exit-barrier.js";
 
+// Diagnostic probe for the settled-exit watchdog. Silent unless AUROTRONE_DIAG_SETTLED_WATCHDOG=1.
+function diagSettledWatchdog(message: string): void {
+  if (process.env.AUROTRONE_DIAG_SETTLED_WATCHDOG !== "1") {
+    return;
+  }
+  writeSync(2, `[diag] settled-exit-watchdog: ${message}\n`);
+}
+
 let requestedExitCode: number | "process" | undefined;
 let settledExitWatchdog:
   | {
@@ -77,6 +85,9 @@ export async function runCliWithExitFinalization(params: {
       if (signalExitCode !== undefined || requestedCode !== undefined) {
         restoreRuntimeTerminalState("CLI exit", { resumeStdinIfPaused: false });
       }
+      diagSettledWatchdog(
+        `finalize settled; requested=${settledExitWatchdog !== undefined} signalExitCode=${signalExitCode ?? "none"} requestedCode=${String(requestedCode)}`,
+      );
       if (settledExitWatchdog !== undefined) {
         await (
           settledExitWatchdog.flushLogs ??
@@ -118,6 +129,7 @@ export function requestSettledExitWatchdog(
   failedExitSignal?: "SIGTERM" | "SIGUSR2",
   flushLogs?: () => Promise<void>,
 ): void {
+  diagSettledWatchdog(`requested delayMs=${delayMs} signal=${failedExitSignal ?? "none"}`);
   settledExitWatchdog = { delayMs, failedExitSignal, flushLogs };
 }
 
@@ -153,6 +165,7 @@ function armSettledExitWatchdog(params: NonNullable<typeof settledExitWatchdog>)
       }
       return handle.constructor.name;
     });
+    diagSettledWatchdog(`fired after ${delayMs}ms; resources=${resources}; handles=${handleTypes}`);
     const signal = resolveProcessExitCode() === 0 ? "SIGTERM" : failedExitSignal;
     const terminate = process.platform !== "win32" && signal !== undefined;
     writeSync(

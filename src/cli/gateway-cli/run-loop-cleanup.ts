@@ -185,6 +185,11 @@ export function createGatewayRunCleanup(
         }
       }
       const exitCode = cleanupFailed && code === 0 ? 1 : code;
+      if (ownsProcessLifecycle && process.env.AUROTRONE_DIAG_SETTLED_WATCHDOG === "1") {
+        process.stderr.write(
+          `[diag] gateway-finish: ownsProcessLifecycle=${ownsProcessLifecycle} unsettled=${unsettled} retained=${retainedDetails.size} cleanupFailed=${cleanupFailed}\n`,
+        );
+      }
       if (ownsProcessLifecycle && canClearRequestWatchdogs()) {
         requestSettledExitWatchdog(
           SETTLED_EXIT_WATCHDOG_MS,
