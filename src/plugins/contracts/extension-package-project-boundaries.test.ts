@@ -44,13 +44,13 @@ const MEMORY_HOST_SDK_EXPORTS = (
   .split(" ")
   .map((name) => `./${name}`);
 const MEMORY_CORE_BRIDGES = [
+  ..."agent auth config io kysely memory network paths session sqlite workspace"
+    .split(" ")
+    .map((name) => `aurotrone-runtime-${name}`),
   "embeddings-remote-client",
   "embeddings-remote-provider",
   "embeddings.types",
   "error-utils",
-  ..."agent auth config io kysely memory network paths session sqlite workspace"
-    .split(" ")
-    .map((name) => `aurotrone-runtime-${name}`),
   ...(
     "search-deadline-control session-entry-render session-memory-authority " +
     "session-reset-recall-read.worker session-transcript-corpus.worker session-transcript-stats-read"
@@ -96,9 +96,9 @@ function collectCodeFiles(relativeDir: string): string[] {
 }
 
 function collectCoreReferenceFiles(relativeDir: string): string[] {
-  return collectCodeFiles(relativeDir).filter(
-    (file) => !file.endsWith(".test.ts") && readSource(file).includes("../../../src/"),
-  );
+  return collectCodeFiles(relativeDir)
+    .filter((file) => !file.endsWith(".test.ts") && readSource(file).includes("../../../src/"))
+    .toSorted();
 }
 
 function collectCombinedRuntimeImportFiles(relativeDir: string): string[] {
@@ -318,7 +318,7 @@ describe("opt-in extension package boundaries", () => {
     expect([...new Set(sources)].toSorted()).toEqual(
       (
         "cli/parse-duration config/byte-size config/paths config/sessions/paths " +
-        "config/types.memory config/types.aurotrone config/types.secrets config/types.tools"
+        "config/types.aurotrone config/types.memory config/types.secrets config/types.tools"
       )
         .split(" ")
         .map((file) => `../../../../src/${file}.js`),
