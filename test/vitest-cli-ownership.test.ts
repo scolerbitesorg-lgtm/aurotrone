@@ -70,11 +70,15 @@ function gatewayProjectFiles(filters: string[], env: Record<string, string | und
 }
 
 function select(files: readonly string[], filters: string[]) {
-  return files.filter(
-    (file) =>
-      filters.length === 0 ||
-      filters.some((filter) => file === filter || file.startsWith(`${filter}/`)),
-  );
+  // One comparator everywhere: the discovery side sorts with the default code-unit order, so the
+  // filtered side must too, or the same membership compares unequal on order alone.
+  return files
+    .filter(
+      (file) =>
+        filters.length === 0 ||
+        filters.some((filter) => file === filter || file.startsWith(`${filter}/`)),
+    )
+    .toSorted();
 }
 
 let canonicalGatewayFiles: ReturnType<typeof gatewayProjectFiles>;
@@ -183,7 +187,9 @@ it.each(
   ].map((filters) => ({ filters })),
 )("preserves canonical project ownership for $filters", ({ filters }) => {
   const canonical = canonicalGatewayFiles;
-  expect(canonical["gateway-database-workers"]).toEqual(gatewayDatabaseWorkerTestFiles);
+  expect(canonical["gateway-database-workers"]).toEqual(
+    [...gatewayDatabaseWorkerTestFiles].toSorted(),
+  );
   const expected = selectProjects(canonical, filters);
 
   expect(gatewayProjectFiles(filters)).toEqual(expected);
