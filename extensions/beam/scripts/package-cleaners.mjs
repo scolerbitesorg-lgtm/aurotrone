@@ -76,7 +76,8 @@ async function readArchive(cache, entry, offline) {
   }
   const url = new URL(
     `v${pin.version}/${entry.archive}`,
-    "https://github.com/aurotrone/beam/releases/download/",
+    // Upstream Beam releases live in openclaw/beam; the pin verifies every asset by size and SHA-256.
+    "https://github.com/openclaw/beam/releases/download/",
   );
   const response = await fetch(url, { signal: AbortSignal.timeout(45_000) });
   if (!response.ok || !response.body) {
