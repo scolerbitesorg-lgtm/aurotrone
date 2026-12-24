@@ -4,7 +4,7 @@ import path from "node:path";
 import { isMissingPathError } from "../infra/errno.js";
 import { isPathInside } from "../infra/path-guards.js";
 import { parseTcpPort, parseTcpPortFromArgs } from "../infra/tcp-port.js";
-import { resolveServiceEntrypoint } from "./service-layout.js";
+import { resolveServiceEntrypoint, resolveServiceEntrypointIndex } from "./service-layout.js";
 import type { GatewayServiceStartRepairIssue, GatewayServiceState } from "./service-types.js";
 
 const TEMP_PROGRAM_ROOTS = [os.tmpdir(), "/tmp", "/private/tmp", "/var/tmp"]
@@ -28,7 +28,14 @@ export function collectGatewayServiceStartRepairIssues(
     });
   }
   const entrypoint = resolveServiceEntrypoint(command);
-  for (const candidate of new Set([command.programArguments[0], entrypoint])) {
+  const entrypointIndex = resolveServiceEntrypointIndex(command.programArguments);
+  const entrypointArgument =
+    entrypointIndex === undefined ? undefined : command.programArguments[entrypointIndex];
+  // A relative program argument runs inside the service's own working directory, so the
+  // daemon cannot say whether it exists from here. Only absolute program paths are inspected.
+  const inspectableEntrypoint =
+    entrypointArgument && path.isAbsolute(entrypointArgument) ? entrypoint : undefined;
+  for (const candidate of new Set([command.programArguments[0], inspectableEntrypoint])) {
     if (!candidate || !path.isAbsolute(candidate)) {
       continue;
     }
