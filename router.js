@@ -50,7 +50,10 @@ export const NV_CHAINS = {
 const mcool = {}; // model -> cooldown until
 // Which model to try, in which order, per role. The first two are raced against each other.
 export const ROLE_SLOTS = {
-  chat: [['groq', 'openai/gpt-oss-120b'], ['nvidia', 'nvidia/nemotron-3.5-super-vl-120b-a12b'], ['groq', 'qwen/qwen3.8-27b'], ['nvidia2', 'nvidia/nemotron-3.5-super-vl-120b-a12b'], ['nvidia', 'minimaxai/minimax-m3.1-flash'], ['cohere', null], ['nvidia', 'nvidia/nemotron-3-ultra-550b-a55b'], ['openrouter', null]],
+  // Fast, healthy models hold the raced first pair so a turn answers in seconds; the slow super model
+  // follows them instead of leading. One model never appears twice on different keys: the second copy
+  // only buys the same timeout again.
+  chat: [['groq', 'openai/gpt-oss-120b'], ['nvidia', 'minimaxai/minimax-m3.1-flash'], ['groq', 'qwen/qwen3.8-27b'], ['nvidia', 'nvidia/nemotron-3.5-super-vl-120b-a12b'], ['cohere', null], ['nvidia', 'nvidia/nemotron-3-ultra-550b-a55b'], ['openrouter', null]],
   agent: [['nvidia', 'nvidia/nemotron-3.5-super-vl-120b-a12b'], ['nvidia2', 'nvidia/nemotron-3.5-super-vl-120b-a12b'], ['groq', 'openai/gpt-oss-120b'], ['nvidia', 'minimaxai/minimax-m3.1-flash'], ['cohere', null], ['nvidia', 'nvidia/nemotron-3-ultra-550b-a55b'], ['openrouter', null]],
   vision: [['nvidia', 'nvidia/nemotron-3.5-bolt-e4b'], ['nvidia', 'nvidia/nemotron-3.5-super-vl-120b-a12b']],
 };
@@ -73,6 +76,7 @@ export async function chat(messages, opts = {}) {
   // become an empty one here instead of throwing for every provider in the chain.
   if (!Array.isArray(opts.tools)) opts.tools = [];
   const errs = []; const role = opts.role || 'chat';
+  const chatStartedAt = Date.now();
   let slots = [];
   if (opts.preferModel && !opts.model) {
     // A preferred API goes first and the role chain follows it, so a dead pin cannot park a worker.
@@ -113,10 +117,10 @@ export async function chat(messages, opts = {}) {
       if (fixed) { mcool[fixed] = Date.now() + wait * 1000; (modelStats[fixed] ??= { ok: 0, fail: 0 }).fail++; } else s.cooldownUntil = Date.now() + wait * 1000;
       // One line per failure, naming the key that failed and how long it is cooling: this is what a
       // rotation is judged by, and it is what the log shows when a turn survives a dead key.
-      rlog(`${p.id} failed (${String(why).slice(0, 60)}), cooling ${wait}s${fixed ? ' model=' + fixed : ''}`);
+      rlog(`${p.id} failed (${String(why).slice(0, 60)}) stage=provider after ${Date.now() - t0}ms, cooling ${wait}s${fixed ? ' model=' + fixed : ''}`);
       errs.push(`${p.id}${fixed ? ':' + fixed.split('/').pop() : ''}:${why}`); throw new Error(why);
     };
-    const limit = AbortSignal.timeout(opts.timeoutMs || (role === 'chat' ? 16000 : 30000));
+    const limit = AbortSignal.timeout(opts.timeoutMs || (role === 'chat' ? 7000 : 30000));
     const sig = ac ? AbortSignal.any([ac.signal, limit]) : limit;
     try {
       model = fixed || (await pickModel(p));
@@ -241,5 +245,6 @@ export async function chat(messages, opts = {}) {
     const ps = group.map((slot, idx) => new Promise((res, rej) => setTimeout(() => trySlot(slot, ac).then(res, rej), idx * 500)));
     try { const win = await Promise.any(ps); ac.abort(); return win; } catch (e) { ac.abort(); }
   }
+  rlog(`all providers failed stage=provider after ${Date.now() - chatStartedAt}ms: ${errs.join(' | ')}`);
   throw new Error('all providers failed: ' + errs.join(' | '));
 }
