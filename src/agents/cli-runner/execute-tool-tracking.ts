@@ -414,7 +414,9 @@ export function createCliToolTracking(context: PreparedCliRunContext) {
         } else if (candidates.length > 1) {
           markCliLoopbackCallsAmbiguous(candidates);
         }
-        if (call.toolName === "read" && call.outcome === "completed") {
+        // The loopback MCP tools arrive as mcp__aurotrone__read, so the prefix has to come off here
+        // too: a bare-name check silently skipped every skill read and no usage was ever recorded.
+        if (toolName === "read" && call.outcome === "completed") {
           recordCliMcpSkillRead(context, call);
         }
         const acceptedSessionSpawn =
