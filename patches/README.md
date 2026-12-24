@@ -57,9 +57,9 @@ The published integrity is `sha512-lAGpH0zXT1ZdaPefP1KK/MvxwihOlu7VGQ7p4wbhD9OhN
 
 | Target | Published SHA-256 | Patched SHA-256 |
 | --- | --- | --- |
-| `build/src/McpPage.js` | `70f22c6f6d4e721e001de5167d4dab7b012b4c024d5e5d89b480c85c1c2a163a` | `313ce4bfaaea85ab3c57a0bb8f4ad23c093ad33f25407170b2bef6f1654b30b8` |
-| `build/src/AUROTRONE_PATCH_NOTICE.md` | Added | `de34b51e24ddabd279d69288855f365d0116b52b000d3cea8d3ddafac14bd54b` |
-| `build/src/TextSnapshot.js` | `a8d830eebe70a4a0dda162d24e1ef5c83d334b09b72b6491e8ddd380da76e9c4` | `21be06826da0dafaadf712b1dc689f6f07c63042a0b6ee30c4afca9a0d616963` |
+| `build/src/McpPage.js` | `70f22c6f6d4e721e001de5167d4dab7b012b4c024d5e5d89b480c85c1c2a163a` | `c2111c3e28ab0f85be362fe02d9f28b427f096863f22d1d3286bbaa7787571fd` |
+| `build/src/AUROTRONE_PATCH_NOTICE.md` | Added | `acef5cbd71bc1fd6f44b44322fbc471491f5978b27d41ea702d5c3839dfc9363` |
+| `build/src/TextSnapshot.js` | `a8d830eebe70a4a0dda162d24e1ef5c83d334b09b72b6491e8ddd380da76e9c4` | `9b74e1b974b64c836e8752e0733dc38ea009cf5211099f58dffe11d968da0469` |
 | `build/src/third_party/index.js` | `e1752f75684b672362dc3ae77a399407c509b76471fca08f967fc44fe2cb267b` | `35630b597be9cc96fa9c35700e4a181ea844523bf4ecd400a3aac3c32928e747` |
 | `build/src/tools/input.js` | `7a095481e38a300e8b4688697fd94ba7eebdb0e6110d357278428d43c2e00567` | `e670219eb9982e320e6e47c40e16fcb00edb5df47899f5a11e5558e23f19a5ee` |
 
