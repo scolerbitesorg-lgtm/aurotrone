@@ -308,12 +308,14 @@ describe("extension relay HTTP auth v2", { concurrent: false }, () => {
     let port = "";
     child.stdout.on("data", (chunk: Buffer) => (port += chunk.toString()));
     const exited = once(child, "exit").then(([code]) => code);
+    // The child exits on its own (no ref'd handle keeps it alive), but the tsx compile of the
+    // relay import graph costs ~19s on a cold runner, which sat on the old 20s boundary.
     const timedOut = new Promise((resolve) => {
-      setTimeout(() => resolve("still running"), 20_000).unref();
+      setTimeout(() => resolve("still running"), 60_000).unref();
     });
     expect(await Promise.race([exited, timedOut])).toBe(0);
     expect(Number(port)).toBeGreaterThan(0);
-  }, 30_000);
+  }, 90_000);
 
   it("keeps the same-socket CDP upgrade active and rotation-bound", async () => {
     handle = await startExtensionRelayServer({ port: 0, token: KEY, allowLegacyAuth: false });
