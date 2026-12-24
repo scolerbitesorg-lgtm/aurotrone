@@ -192,22 +192,28 @@ export class ModuleGraph {
       if (
         this.sourceDir === undefined &&
         path.basename(file) === "io.runtime.js" &&
-        delegatedTarget &&
-        info.exports.has("createConfigIO") &&
-        source.includes("select(")
+        delegatedTarget
       ) {
         const targetFile = path.join(path.dirname(file), delegatedTarget);
-        let targetSource: string;
+        let targetSource: string | undefined;
         try {
           targetSource = fs.readFileSync(targetFile, "utf8");
         } catch (error) {
-          throw new Error(
-            `Cannot determine the config runtime alias target in ${file}: ` +
-              `${delegatedTarget} cannot be read ` +
-              `(${error instanceof Error ? error.message : String(error)})`,
-          );
+          const code =
+            typeof error === "object" && error !== null && "code" in error
+              ? String(error.code)
+              : String(error);
+          // No such target, or a target that is not a file: not a delegating alias. Fall through
+          // to the plain module path so the per-export trace reports what is actually missing.
+          if (code !== "ENOENT" && code !== "EISDIR") {
+            throw new Error(
+              `Cannot determine the config runtime alias target in ${file}: ` +
+                `${delegatedTarget} cannot be read (${code})`,
+            );
+          }
         }
         if (
+          targetSource !== undefined &&
           isUpdateConfigRuntimeAlias(
             source,
             delegatedTarget,
