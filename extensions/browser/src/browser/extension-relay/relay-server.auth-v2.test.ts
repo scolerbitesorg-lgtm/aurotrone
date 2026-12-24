@@ -308,12 +308,15 @@ describe("extension relay HTTP auth v2", { concurrent: false }, () => {
     let port = "";
     child.stdout.on("data", (chunk: Buffer) => (port += chunk.toString()));
     const exited = once(child, "exit").then(([code]) => code);
-    // The child exits on its own (no ref'd handle keeps it alive), but the tsx compile of the
-    // relay import graph costs ~19s on a cold runner, which sat on the old 20s boundary.
+    // The child exits on its own (~19s cold tsx compile of the relay import graph); the
+    // timeout is not the contract, the exit is. The window is only wide enough not to race it.
     const timedOut = new Promise((resolve) => {
       setTimeout(() => resolve("still running"), 60_000).unref();
     });
-    expect(await Promise.race([exited, timedOut])).toBe(0);
+    const outcome = await Promise.race([exited, timedOut]);
+    expect(outcome).toBe(0);
+    // Gone, and gone cleanly: a fast crash must not read as a clean one-shot exit.
+    expect(child.exitCode).toBe(0);
     expect(Number(port)).toBeGreaterThan(0);
   }, 90_000);
 
