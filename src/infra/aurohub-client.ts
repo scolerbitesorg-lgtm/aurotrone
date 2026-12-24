@@ -202,6 +202,13 @@ async function requestAuroHub(params: AuroHubRequestParams) {
     throw new Error("AuroHub requests cannot contain both JSON and multipart bodies");
   }
   const baseUrl = resolveAuroHubBaseUrl(params.baseUrl);
+  if (!baseUrl) {
+    // An empty registry turns into "Invalid URL" from the parser below, which says nothing about
+    // what is actually wrong: nothing configured a registry to install from.
+    throw new Error(
+      "AuroHub registry is not configured; set AUROTRONE_AUROHUB_URL (or AUROHUB_URL) to use aurohub: specs",
+    );
+  }
   let url: URL;
   if (params.url) {
     url = new URL(params.url, `${baseUrl}/`);
