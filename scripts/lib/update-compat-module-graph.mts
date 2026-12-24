@@ -190,6 +190,18 @@ export class ModuleGraph {
         /^const target = new URL\("\.\/([\w.-]+\.m?js)", import\.meta\.url\)\.href;$/m,
       )?.[1];
       if (
+        !delegatedTarget &&
+        this.sourceDir === undefined &&
+        path.basename(file) === "io.runtime.js" &&
+        info.exports.has("createConfigIO") &&
+        source.includes("select(")
+      ) {
+        throw new Error(
+          `Cannot determine the config runtime alias target in ${file}: ` +
+            "the const target = new URL(...) declaration is missing or unreadable",
+        );
+      }
+      if (
         this.sourceDir === undefined &&
         path.basename(file) === "io.runtime.js" &&
         delegatedTarget
