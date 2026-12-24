@@ -15,6 +15,8 @@ afterAll(() => suiteLifetime.cleanup());
 const source = process.cwd();
 const nodeExecPath = requireNodeTool("node");
 const publishedScript = path.join(source, "test/scripts/fixtures/update-gateway-2026.9.4.sh");
+// Guards that the fixture below is unchanged, not that these are the bytes published in 2026.9.4:
+// the fork's rebrand rewrote the script, and no plain name substitution reproduces the old digest.
 const publishedSha256 = "982d648f39ff4432b3efd5dc36143a681059c740f5fdb509bebd55893e72accc";
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd, encoding: "utf8" });
