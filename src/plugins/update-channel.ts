@@ -1,6 +1,7 @@
 import { PLUGIN_CAPABILITY_CONSENT_REQUIRED } from "../../packages/gateway-protocol/src/capability-consent-error-details.js";
 import type { AurotroneConfig } from "../config/types.aurotrone.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
+import { resolveAuroHubBaseUrl } from "../infra/aurohub-client.js";
 import { parseAuroHubPluginSpec } from "../infra/aurohub-spec.js";
 import { readInstalledPackageVersion } from "../infra/package-update-utils.js";
 import type { UpdateChannel } from "../infra/update-channels.js";
@@ -69,6 +70,8 @@ export type PluginChannelSyncResult = {
   changed: boolean;
   summary: PluginChannelSyncSummary;
 };
+
+const warnedRelocationSkipped = new Set<string>();
 
 export async function syncPluginsForUpdateChannel(params: {
   config: AurotroneConfig;
@@ -190,6 +193,7 @@ async function syncPluginsForUpdateChannelWithLease(
   }
   if (params.channel !== "dev") {
     const bridges = params.externalizedBundledPluginBridges ?? [];
+    const skippedWithoutRegistry: string[] = [];
     for (const bridge of bridges) {
       const targetPluginId = getExternalizedBundledPluginTargetId(bridge);
       const bundledInfo = bundled.get(bridge.bundledPluginId);
@@ -228,6 +232,12 @@ async function syncPluginsForUpdateChannelWithLease(
 
       const npmSpec = getExternalizedBundledPluginNpmSpec(bridge);
       const aurohubSpec = getExternalizedBundledPluginAuroHubSpec(bridge);
+      // Without a registry there is no source for an aurohub-only bridge: the bundled providers are
+      // already in the tree, so this is a configuration gap, not a failed update.
+      if (!npmSpec && !resolveAuroHubBaseUrl(bridge.aurohubUrl, env)) {
+        skippedWithoutRegistry.push(targetPluginId);
+        continue;
+      }
       const trustedSourceLinkedOfficialInstall = isTrustedSourceLinkedOfficialBridgeNpmInstall({
         targetPluginId,
         npmSpec,
@@ -450,6 +460,14 @@ async function syncPluginsForUpdateChannelWithLease(
         summary.switchedToNpm.push(resolvedPluginId);
       }
       changed = true;
+    }
+    if (skippedWithoutRegistry.length > 0) {
+      const warning = `Bundled plugin relocation skipped for ${skippedWithoutRegistry.length} plugin(s) (${skippedWithoutRegistry.join(", ")}): AuroHub registry not configured. Set AUROTRONE_AUROHUB_URL (or AUROHUB_URL) to relocate them.`;
+      if (!warnedRelocationSkipped.has(warning)) {
+        warnedRelocationSkipped.add(warning);
+        summary.warnings.push(warning);
+        logger.warn?.(warning);
+      }
     }
 
     for (const [pluginId, record] of Object.entries(installs)) {
