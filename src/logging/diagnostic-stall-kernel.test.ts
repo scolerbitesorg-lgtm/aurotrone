@@ -7,15 +7,28 @@ const fake = vi.hoisted(() => {
   return { port1, port2, worker };
 });
 
-vi.mock("node:worker_threads", async (original) => ({
-  ...(await original<typeof import("node:worker_threads")>()),
-  get isMainThread() {
-    return true;
-  },
-  MessageChannel: vi.fn(() => ({ port1: fake.port1, port2: fake.port2 })),
-  receiveMessageOnPort: vi.fn(() => undefined),
-  Worker: vi.fn(() => fake.worker),
-}));
+vi.mock("node:worker_threads", async (original) => {
+  const actual = await original<typeof import("node:worker_threads")>();
+  // The source constructs both, so the stubs have to be constructors, not arrow functions.
+  class FakeMessageChannel {
+    port1 = fake.port1;
+    port2 = fake.port2;
+  }
+  class FakeWorker {
+    on = fake.worker.on;
+    unref = fake.worker.unref;
+    terminate = fake.worker.terminate;
+  }
+  return {
+    ...actual,
+    get isMainThread() {
+      return true;
+    },
+    MessageChannel: FakeMessageChannel,
+    receiveMessageOnPort: () => undefined,
+    Worker: FakeWorker,
+  };
+});
 
 vi.mock("../infra/runtime-worker-url.js", async (original) => ({
   ...(await original<typeof import("../infra/runtime-worker-url.js")>()),
