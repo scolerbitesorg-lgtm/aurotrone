@@ -36,6 +36,9 @@ export function createStallKernelRecorder(
   };
   beat();
   const { port1, port2 } = new MessageChannel();
+  // The main-side port is a ref'd handle; without unref a process that records
+  // stalls never exits on its own, even after every other handle is gone.
+  port1.unref();
   let worker: Worker | undefined;
   let timer: NodeJS.Timeout | undefined;
   const stop = () => {
