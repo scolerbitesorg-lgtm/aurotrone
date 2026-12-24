@@ -46,6 +46,7 @@ it.each([false, true])("writes normalized provenance (release=%s)", (release) =>
     builtAt: timestamp,
     modelCatalogUpdatedAt: timestamp,
     buildId: `2026.7.10-${release ? "release-" : ""}aaaaaaaaaaaa-2026-07-10T12-34-56.000Z`,
+    derivedBuildId: `2026.7.10-${release ? "release-" : ""}aaaaaaaaaaaa-2026-07-10T12-34-56.000Z`,
   });
 });
 

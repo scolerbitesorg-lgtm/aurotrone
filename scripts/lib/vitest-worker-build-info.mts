@@ -30,7 +30,10 @@ export function resolveVitestWorkerBuildInfo(
       typeof value.modelCatalogUpdatedAt !== "string" ||
       typeof value.buildId !== "string" ||
       !value.buildId ||
-      value.buildId !== normalized.buildId
+      (typeof value.derivedBuildId !== "string"
+        ? value.buildId !== normalized.buildId
+        : value.derivedBuildId !== normalized.buildId ||
+          (value.buildId !== normalized.buildId && value.buildId !== value.derivedBuildId))
     ) {
       throw new Error("Invalid build metadata");
     }
@@ -42,6 +45,8 @@ export function resolveVitestWorkerBuildInfo(
       builtAt: value.builtAt,
       modelCatalogUpdatedAt: value.modelCatalogUpdatedAt,
       buildId: value.buildId,
+      derivedBuildId:
+        typeof value.derivedBuildId === "string" ? value.derivedBuildId : normalized.buildId,
     };
   } catch {
     throw new Error("Invalid host dist/build-info.json for compiled test workers");

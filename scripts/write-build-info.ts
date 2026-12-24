@@ -25,6 +25,9 @@ export type BuildInfo = {
   builtAt: string;
   modelCatalogUpdatedAt: string;
   buildId: string;
+  // Always the id derived from this build's own version, commit and timestamp, even when buildId
+  // came from an explicit override.
+  derivedBuildId: string;
 };
 
 type ResolveBuildInfoOptions = {
@@ -138,8 +141,8 @@ export function resolveBuildInfo(options: ResolveBuildInfoOptions = {}): BuildIn
     throw new Error("AUROTRONE_CONTROL_UI_RELEASE_BUILD must be 1 when set");
   }
   // An id the build itself was handed wins: the postbuild is the build, and its orchestrator sets
-  // this when it already owns the identity. Only an absent override falls back to the derived id,
-  // which is why a stray id from another build cannot ride along silently here.
+  // this when it already owns the identity. derivedBuildId always records the true derivation, so a
+  // stale env id can never erase what this artifact actually was.
   const explicitBuildId = env.AUROTRONE_CONTROL_UI_BUILD_ID?.trim();
   const derivedBuildId = normalizeControlUiBuildInfo({
     version: readPackageVersion(rootDir),
@@ -156,6 +159,7 @@ export function resolveBuildInfo(options: ResolveBuildInfoOptions = {}): BuildIn
     builtAt,
     modelCatalogUpdatedAt: resolveModelCatalogUpdatedAt(rootDir, execFileSyncImpl, builtAt),
     buildId,
+    derivedBuildId,
   };
 }
 
