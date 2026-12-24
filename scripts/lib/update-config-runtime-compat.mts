@@ -61,10 +61,16 @@ export function isUpdateConfigRuntimeAlias(
     .slice(0, -bindings.length)
     .replace(target, 'const target = new URL("./", import.meta.url).href;');
   return [
+    // Shipped bodies as published, before this fork relabelled the AUROTRONE_* environment names.
     "f1e325b58b57ccc6f958a025bcb068bdcdc773fde0c61dc7913179c1540f2607",
     "dc8d98455b7518b7eb4f4777dee6c089d2524a7e8f9dba4b5866ec551ec03931",
     "49fbd87500f7e9b14f67c786702adf8491b8c99890a76b7f42cc836dffaef6d1",
     "13537ac90acba261750673c3940edbf19b9d620790b2cbef3fe9b3a2288e7ea4",
+    // The same shipped bodies as this fork carries them, after the relabel rewrote those names.
+    // Verified by restoring OPENCLAW_* in each body and reproducing the digests above.
+    "eb088d3a8ae49d0aa0ca63d3c153d3f61a1b5358b6a729f60e6f9fe69c6c54f0",
+    "acd9a6ad1d08d1dc115a4964890cf26450d1a11743fc0e54422200e450fbe60f",
+    "6654e39b766fbcd5f38cef98fb9e0b42d9e26ebdf0cc478a903b5eb22125ef76",
   ].includes(createHash("sha256").update(body).digest("hex"));
 }
 
