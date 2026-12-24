@@ -177,6 +177,9 @@ export function registerBrowserAgentSnapshotRoutes(
           await assertBrowserNavigationResultAllowed({ url: result.url, ...ssrfPolicyOpts });
           // This branch has no raw markup, so the aria text of the page it just landed on stands in
           // for it; the detector and the handoff are the same ones the Playwright branch uses.
+          // Known limit of this source, not of the detector: aria text carries iframe roles and urls
+          // but no class names, so class-only marks (g-recaptcha, h-captcha) can be missed here.
+          // Do not "fix" that by loosening detectCaptchaKind; it is shared with the markup path.
           const captcha = await detectNavigationCaptcha(async () => {
             const root = await takeChromeMcpSnapshot({
               profileName: profileCtx.profile.name,
