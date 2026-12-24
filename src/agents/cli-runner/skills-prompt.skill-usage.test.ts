@@ -66,7 +66,7 @@ function weatherSkill(root: string) {
   return { skillFilePath, snapshot };
 }
 
-function captureSkillUsed(run: () => void): Promise<CapturedSkillUsed[]> {
+async function captureSkillUsed(run: () => void): Promise<CapturedSkillUsed[]> {
   const captured: CapturedSkillUsed[] = [];
   const unsubscribe = onTrustedInternalDiagnosticEvent(
     (event, metadata, privateData) => {
@@ -80,13 +80,17 @@ function captureSkillUsed(run: () => void): Promise<CapturedSkillUsed[]> {
       });
     },
     { include: ["skill.used"] },
+    // skill.used can be delivered from the async queue, so the drain has to finish while this
+    // listener is still subscribed, and the skill file only arrives with the private data.
+    { includePrivateData: true },
   );
   try {
     run();
+    await waitForDiagnosticEventsDrained();
   } finally {
     unsubscribe();
   }
-  return waitForDiagnosticEventsDrained().then(() => captured);
+  return captured;
 }
 
 it.each(["plain path", "file URL", "@ reference"])(
