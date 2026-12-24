@@ -27,6 +27,7 @@ import {
   isUpdateConfigRuntimeAlias,
 } from "../../scripts/lib/update-config-runtime-compat.mts";
 import {
+  copyGeneratedSqliteCatalogs,
   listCoreRuntimePostBuildOutputs,
   rewriteRootRuntimeImportsToStableAliases,
   runRuntimePostBuild,
@@ -132,6 +133,7 @@ const aliasSource = (target: string, hasDefault = false) =>
 async function writeExportHtmlBuildFixture(rootDir: string): Promise<void> {
   await writeFiles(rootDir, {
     "src/auto-reply/reply/export-html/template.html": "<html></html>\n",
+    "src/state/postgres-schema.generated/sqlite-state-catalogs.json": '{"catalogs":[]}\n',
     "package.json": "{}\n",
   });
   for (const [name, entry, exports, source] of [
@@ -359,6 +361,9 @@ describe("runtime postbuild static assets", () => {
       expect(highlightAsset).toContain("ALTERNATE ROOT HIGHLIGHT LICENSE");
       expect(highlightAsset).toContain("alternate-root-highlight");
       await expect(readText(rootDir, "dist/channel-catalog.json")).resolves.toContain('"entries"');
+      await expect(
+        readText(rootDir, "dist/state/postgres-schema.generated/sqlite-state-catalogs.json"),
+      ).resolves.toBe('{"catalogs":[]}\n');
       const bridge = await load(rootDir, "dist/shared-Y6bNiw2w.js");
       expect(bridge.resolveNodeRunner()).toBe(process.execPath);
       for (const root of rejected) {
@@ -1726,4 +1731,27 @@ describe("previous release update compatibility", () => {
     expect(f.emit).toThrow(/service\.js lacks mode/);
     expect(f.read("dist/service.js")).toBe(original);
   });
+});
+
+it("copies only the generated SQLite catalog payloads the compiled modules require", async () => {
+  const rootDir = createTempDir("aurotrone-generated-catalogs-");
+  await writeFiles(rootDir, {
+    "src/state/postgres-schema.generated/sqlite-state-catalogs.json": '{"state":true}\n',
+    "src/state/postgres-schema.generated/sqlite-agent-catalogs.json": '{"agent":true}\n',
+    "src/state/postgres-schema.generated/state-port.json": '{"ignored":true}\n',
+  });
+  await fs.mkdir(path.join(rootDir, "dist"), { recursive: true });
+  copyGeneratedSqliteCatalogs({ rootDir });
+  await expect(
+    readText(rootDir, "dist/state/postgres-schema.generated/sqlite-state-catalogs.json"),
+  ).resolves.toBe('{"state":true}\n');
+  await expect(
+    readText(rootDir, "dist/state/postgres-schema.generated/sqlite-agent-catalogs.json"),
+  ).resolves.toBe('{"agent":true}\n');
+  await expectPathMissing(
+    path.join(rootDir, "dist/state/postgres-schema.generated/state-port.json"),
+  );
+  expect(listCoreRuntimePostBuildOutputs({ rootDir })).toContain(
+    "dist/state/postgres-schema.generated/sqlite-state-catalogs.json",
+  );
 });

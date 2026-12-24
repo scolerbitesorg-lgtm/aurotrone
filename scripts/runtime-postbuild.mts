@@ -221,6 +221,7 @@ export function listCoreRuntimePostBuildOutputs(params: RuntimeFsParams = {}) {
     ...listHookMetadataOutputs(params),
     OFFICIAL_CHANNEL_CATALOG_OUTPUT,
     ...listExportHtmlTemplateOutputs(params),
+    ...listGeneratedSqliteCatalogOutputs(params),
     ...listCliDiagnosticCompanionOutputs(params),
     ...listStableRootRuntimeAliasOutputs(params),
     ...listLegacyRootRuntimeCompatOutputs(params),
@@ -266,6 +267,52 @@ export function generateExportHtmlVendorAssets(
       },
     ),
   );
+}
+
+const GENERATED_SQLITE_CATALOG_SOURCE_DIR = "src/state/postgres-schema.generated";
+const GENERATED_SQLITE_CATALOG_OUTPUT_DIR = "dist/state/postgres-schema.generated";
+
+function listGeneratedSqliteCatalogNames(fsImpl: typeof fs, rootDir: string): string[] {
+  const sourceDir = path.join(rootDir, GENERATED_SQLITE_CATALOG_SOURCE_DIR);
+  if (!fsImpl.existsSync(sourceDir)) {
+    return [];
+  }
+  return fsImpl
+    .readdirSync(sourceDir, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isFile() && entry.name.startsWith("sqlite-") && entry.name.endsWith("-catalogs.json"),
+    )
+    .map((entry) => entry.name)
+    .toSorted((left, right) => left.localeCompare(right));
+}
+
+function listGeneratedSqliteCatalogOutputs(params: RuntimeFsParams = {}) {
+  const rootDir = params.rootDir ?? ROOT;
+  const fsImpl = params.fs ?? fs;
+  return listGeneratedSqliteCatalogNames(fsImpl, rootDir).map(
+    (name) => `${GENERATED_SQLITE_CATALOG_OUTPUT_DIR}/${name}`,
+  );
+}
+
+// The generated catalog modules load their data with
+// createRequire(import.meta.url)("./sqlite-<kind>-catalogs.json"), which resolves next to the
+// compiled module inside dist. The bundler emits only JavaScript, so without this copy a packaged
+// build fails to read the catalog its own state database boots from.
+export function copyGeneratedSqliteCatalogs(params: RuntimeFsParams = {}) {
+  const rootDir = path.resolve(params.rootDir ?? ROOT);
+  const fsImpl = params.fs ?? fs;
+  const names = listGeneratedSqliteCatalogNames(fsImpl, rootDir);
+  if (names.length === 0) {
+    return;
+  }
+  const sourceDir = path.join(rootDir, GENERATED_SQLITE_CATALOG_SOURCE_DIR);
+  const outputDir = path.join(rootDir, GENERATED_SQLITE_CATALOG_OUTPUT_DIR);
+  assertRealOutputRoot(path.join(rootDir, "dist"), { fs: fsImpl });
+  fsImpl.mkdirSync(outputDir, { recursive: true });
+  for (const name of names) {
+    fsImpl.copyFileSync(path.join(sourceDir, name), path.join(outputDir, name));
+  }
 }
 
 function listExportHtmlTemplateOutputs(params: RuntimeFsParams = {}) {
@@ -557,6 +604,7 @@ export function runRuntimePostBuild(params: RuntimePostBuildParams = {}) {
   runPhase("bundled hook metadata", () => copyHookMetadata(phaseParams));
   runPhase("official channel catalog", () => writeOfficialChannelCatalog(phaseParams));
   runPhase("export HTML assets", () => copyExportHtmlTemplates(phaseParams));
+  runPhase("generated SQLite catalogs", () => copyGeneratedSqliteCatalogs(phaseParams));
   runPhase("private CLI diagnostic companions", () => {
     for (const output of listCliDiagnosticCompanionOutputs(phaseParams)) {
       writeTextFileIfChanged(
