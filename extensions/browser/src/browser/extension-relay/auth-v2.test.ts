@@ -88,12 +88,12 @@ describe("browser relay auth v2 proofs", () => {
   it("matches the frozen Node/WebCrypto test vector", () => {
     expect(relayKeyIdFromHex(KEY)).toBe(VECTOR_FIELDS.keyId);
     expect(createRelayProof(KEY, "server", VECTOR_FIELDS)).toBe(
-      "NX3rD6Xr5oXpWt-H3NG02yYJPxn0mFcWk5Q9h5faNCo",
+      "ynhaAA_l2HkOGXQ8DvIWfzWwwGjDcV93aumHNe_NM-Q",
     );
     const clientProof = createRelayProof(KEY, "client", VECTOR_FIELDS);
-    expect(clientProof).toBe("ah2_eSSzRh6eQcbQB9VKKU5JRJ5ueJmpIipJN-B5uQ8");
+    expect(clientProof).toBe("Rl8TStMYlPLxJPDYwSe__mtEjgMf1C4TM-ZN6sUipZ4");
     expect(createRelayProof(KEY, "accept", VECTOR_FIELDS, clientProof)).toBe(
-      "D9TDzW6I7dWTFYDfkgXf25smPIwyv8xHSMcsT0FhlrU",
+      "1R5MpHs6qnAdc0_X6vKBwj91tlRoWfNuGXaNfSD7VnI",
     );
   });
 

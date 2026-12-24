@@ -230,7 +230,7 @@ describe("browser extension pairing Gateway URL", () => {
       browserUrl: `http://127.0.0.1:${port}`,
       wsEndpoint: `ws://127.0.0.1:${port}/cdp`,
       auth: {
-        label: "aurotrone.browser-relay.auth",
+        label: "openclaw.browser-relay.auth",
         version: 2,
         keyId: relayKeyIdFromHex(relayMocks.relayKey),
         challengeUrl: `http://127.0.0.1:${port}/_aurotrone/relay/auth/v2/challenge`,

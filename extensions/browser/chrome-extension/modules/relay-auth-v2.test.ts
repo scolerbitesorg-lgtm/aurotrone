@@ -17,9 +17,9 @@ const fields = {
   flow: "extension",
 } satisfies RelayAuthProofFields;
 const { keyId, sessionId, clientNonce, issuedAtMs } = fields;
-const serverProof = "NX3rD6Xr5oXpWt-H3NG02yYJPxn0mFcWk5Q9h5faNCo";
-const clientProof = "ah2_eSSzRh6eQcbQB9VKKU5JRJ5ueJmpIipJN-B5uQ8";
-const acceptProof = "D9TDzW6I7dWTFYDfkgXf25smPIwyv8xHSMcsT0FhlrU";
+const serverProof = "ynhaAA_l2HkOGXQ8DvIWfzWwwGjDcV93aumHNe_NM-Q";
+const clientProof = "Rl8TStMYlPLxJPDYwSe__mtEjgMf1C4TM-ZN6sUipZ4";
+const acceptProof = "1R5MpHs6qnAdc0_X6vKBwj91tlRoWfNuGXaNfSD7VnI";
 const forgedProof = "A".repeat(43);
 const frame = { type: "auth.challenge", v: 2, ...fields, serverProof };
 const challenge = (overrides: Record<string, unknown> = {}) => ({ ...frame, ...overrides });
