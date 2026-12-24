@@ -8,6 +8,7 @@ dist
 dist-runtime/
 dist-sea/
 pnpm-lock.yaml
+!/pnpm-lock.yaml
 bun.lock
 bun.lockb
 coverage
