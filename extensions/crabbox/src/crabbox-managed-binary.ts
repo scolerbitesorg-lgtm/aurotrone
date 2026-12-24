@@ -9,7 +9,7 @@ import { runCrabboxProcess } from "./crabbox-process.js";
 import type { CrabboxCommandRunner } from "./crabbox-worker-command.js";
 
 export const CRABBOX_MIN_VERSION = "0.85.1";
-const RELEASE_URL = `https://github.com/aurotrone/crabbox/releases/download/v${CRABBOX_MIN_VERSION}`;
+const RELEASE_URL = `https://github.com/openclaw/crabbox/releases/download/v${CRABBOX_MIN_VERSION}`;
 const RELEASE_HOSTS = ["github.com", "release-assets.githubusercontent.com"];
 const MAX_ARCHIVE_BYTES = 128 * 1024 * 1024;
 const VERSION_TIMEOUT_MS = 30_000;
