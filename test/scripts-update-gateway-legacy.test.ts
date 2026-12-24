@@ -15,7 +15,7 @@ afterAll(() => suiteLifetime.cleanup());
 const source = process.cwd();
 const nodeExecPath = requireNodeTool("node");
 const publishedScript = path.join(source, "test/scripts/fixtures/update-gateway-2026.9.4.sh");
-const publishedSha256 = "944d24f53a4f6b4134326d6d3dc5fe135ab5524d7fdccd2af5b85572e00db652";
+const publishedSha256 = "982d648f39ff4432b3efd5dc36143a681059c740f5fdb509bebd55893e72accc";
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd, encoding: "utf8" });
 const commitFixture = (cwd: string, message: string) =>
