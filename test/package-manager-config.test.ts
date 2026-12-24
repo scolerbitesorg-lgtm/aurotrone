@@ -69,10 +69,50 @@ it("keeps optional native Discord opus builds disabled by default", () => {
   expect(workspace).not.toHaveProperty("onlyBuiltDependencies");
 });
 
+// The scenario's pins are synthetic: nothing in today's dependency graph requires lru-cache 5.1.1,
+// so the parser is handed the committed lock plus exactly that resolution and the yallist it pulls.
+const FIXTURE_INTEGRITY =
+  "sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==";
+
+function lockfileWithScenarioResolution(): Record<string, unknown> {
+  const committedLockfile = execFileSync("git", ["show", "HEAD:pnpm-lock.yaml"], {
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  const dependencies = pnpmLockfileDocuments(committedLockfile).dependencies;
+  if (!dependencies) {
+    throw new Error("pnpm-lock.yaml is missing its dependencies document");
+  }
+  const lockfile = parse(dependencies) as Record<string, unknown>;
+  const withEntry = (section: unknown, key: string, value: unknown) => ({
+    ...(section as Record<string, unknown> | undefined),
+    [key]: value,
+  });
+  const resolution = { resolution: { integrity: FIXTURE_INTEGRITY } };
+  return {
+    ...lockfile,
+    packages: withEntry(
+      withEntry(lockfile.packages, "lru-cache@5.1.1", resolution),
+      "yallist@3.1.1",
+      resolution,
+    ),
+    snapshots: withEntry(
+      withEntry(lockfile.snapshots, "lru-cache@5.1.1", { dependencies: { yallist: "3.1.1" } }),
+      "yallist@3.1.1",
+      {},
+    ),
+  };
+}
+
 it("pins forked transitive dependencies with parent-scoped npm-lock overrides", () => {
   const tarVersion = packageJson.devDependencies.tar;
   const dependencies = { "lru-cache": "5.1.1", minipass: "3.3.6", tar: tarVersion };
-  const overrides = readNpmLockOverrides({ dependencies }, process.cwd());
+  const overrides = readNpmLockOverrides(
+    { dependencies },
+    process.cwd(),
+    [],
+    lockfileWithScenarioResolution(),
+  );
 
   expect(overrides.yallist).toBeUndefined();
   expect(overrides["minipass@3.3.6"]).toMatchObject({ yallist: "4.0.0" });
