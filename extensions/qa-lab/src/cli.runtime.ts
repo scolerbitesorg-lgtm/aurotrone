@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AUROTRONE_CRABLINE_DEFAULT_CHANNEL } from "@aurotrone/crabline";
+import { OPENCLAW_CRABLINE_DEFAULT_CHANNEL } from "@aurotrone/crabline";
 import { formatErrorMessage } from "aurotrone/plugin-sdk/error-runtime";
 import { parseBooleanValue, uniqueStrings } from "aurotrone/plugin-sdk/string-coerce-runtime";
 import { resolveQaParityPackScenarioIds } from "./agentic-parity.js";
@@ -812,14 +812,14 @@ export async function runQaSuiteCommand(opts: QaSuiteCommandOptions) {
   const channelDriverChannels =
     channelDriver === "crabline"
       ? resolveQaSuiteScenarioChannels({
-          defaultChannel: AUROTRONE_CRABLINE_DEFAULT_CHANNEL,
+          defaultChannel: OPENCLAW_CRABLINE_DEFAULT_CHANNEL,
           explicitChannel: opts.channel,
           scenarios: channelDriverScenarios,
         })
       : [];
   if (runner === "multipass" && channelDriverChannels.length > 1) {
     resolveQaSuiteScenarioChannel({
-      defaultChannel: AUROTRONE_CRABLINE_DEFAULT_CHANNEL,
+      defaultChannel: OPENCLAW_CRABLINE_DEFAULT_CHANNEL,
       explicitChannel: opts.channel,
       scenarios: channelDriverScenarios,
     });

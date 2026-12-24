@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { createServer, request, type IncomingMessage } from "node:http";
 import { pipeline } from "node:stream/promises";
-import type { StartedAurotroneCrablineCorrelatedAdapter } from "@aurotrone/crabline";
+import type { StartedOpenClawCrablineCorrelatedAdapter } from "@aurotrone/crabline";
 import type {
   QaBusInboundMessageInput,
   QaBusMessage,
@@ -21,7 +21,7 @@ import {
 import { extractQaFailureReplyText } from "./reply-failure.js";
 
 export async function startCrablineDiscordReplies(params: {
-  adapter: StartedAurotroneCrablineCorrelatedAdapter;
+  adapter: StartedOpenClawCrablineCorrelatedAdapter;
   state: QaTransportState;
   targets: ReadonlyMap<string, Pick<QaBusInboundMessageInput, "conversation" | "threadId">>;
 }) {

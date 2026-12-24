@@ -15,7 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { text as readBody } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
-import { startAurotroneCrablineAdapter } from "@aurotrone/crabline";
+import { startOpenClawCrablineAdapter } from "@aurotrone/crabline";
 import { asRecord } from "@aurotrone/normalization-core/record-coerce";
 import { readStringValue } from "@aurotrone/normalization-core/string-coerce";
 import type { AurotroneConfig } from "aurotrone/plugin-sdk/config-contracts";
@@ -66,7 +66,7 @@ type WireWrite = {
   accepted?: { id: string; text: string };
   identityOmitted?: true;
 };
-type CrablineAdapter = Awaited<ReturnType<typeof startAurotroneCrablineAdapter>>;
+type CrablineAdapter = Awaited<ReturnType<typeof startOpenClawCrablineAdapter>>;
 type Cleanup = () => Promise<void>;
 type Gateway = Awaited<ReturnType<ReturnType<typeof createQaGatewayChild>["start"]>>;
 
@@ -115,7 +115,7 @@ async function createPresentationTransport(
   options?: Parameters<typeof startPresentationApi>[3],
 ) {
   const writes: WireWrite[] = [];
-  const adapter = await startAurotroneCrablineAdapter({
+  const adapter = await startOpenClawCrablineAdapter({
     channel,
     recorderPath: path.join(directory, "provider.jsonl"),
   });

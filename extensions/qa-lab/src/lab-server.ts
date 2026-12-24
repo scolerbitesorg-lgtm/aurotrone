@@ -231,13 +231,13 @@ export async function startQaLabServer(
       scenarios: scenarioCatalog.scenarios,
       scorecardReport,
       defaultChannel:
-        crabline?.AUROTRONE_CRABLINE_DEFAULT_CHANNEL ??
+        crabline?.OPENCLAW_CRABLINE_DEFAULT_CHANNEL ??
         (selection.channelDriver === "qa-channel" ? "qa-channel" : undefined),
       ...(crabline
         ? {
             supportsChannel: (channel: string) => {
               try {
-                crabline.resolveAurotroneCrablineChannelDriverSelection({ channel });
+                crabline.resolveOpenClawCrablineChannelDriverSelection({ channel });
                 return true;
               } catch {
                 return false;

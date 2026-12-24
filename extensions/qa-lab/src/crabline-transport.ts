@@ -1,10 +1,10 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
-  createAurotroneCrablineChannelReportNotes,
-  runAurotroneCrablineProviderReadiness,
-  startAurotroneCrablineAdapter,
-  type AurotroneCrablineChannelDriverSelection,
+  createOpenClawCrablineChannelReportNotes,
+  runOpenClawCrablineProviderReadiness,
+  startOpenClawCrablineAdapter,
+  type OpenClawCrablineChannelDriverSelection,
 } from "@aurotrone/crabline";
 import type { AurotroneConfig } from "aurotrone/plugin-sdk/config-contracts";
 import {
@@ -86,7 +86,7 @@ const TELEGRAM_LIFECYCLE_METHOD_RE = /\/(sendMessage|editMessageText|deleteMessa
 export async function createQaCrablineTransportAdapter(params: {
   outputDir: string;
   transportPolicy?: QaTransportPolicy;
-  selection: AurotroneCrablineChannelDriverSelection;
+  selection: OpenClawCrablineChannelDriverSelection;
   state?: QaBusState;
 }) {
   const requiresGroupPolicy =
@@ -109,7 +109,7 @@ export async function createQaCrablineTransportAdapter(params: {
   );
   await fs.mkdir(path.dirname(recorderPath), { recursive: true });
   let observeEvent = (_event: unknown) => {};
-  const adapter = await startAurotroneCrablineAdapter({
+  const adapter = await startOpenClawCrablineAdapter({
     channel: params.selection.channel,
     onEvent: (event) => observeEvent(event),
     aurotroneConfig: {},
@@ -117,7 +117,7 @@ export async function createQaCrablineTransportAdapter(params: {
   });
   let whatsappAuthDir: string | undefined;
   try {
-    const readiness = await runAurotroneCrablineProviderReadiness({
+    const readiness = await runOpenClawCrablineProviderReadiness({
       adapter,
       outputDir: params.outputDir,
       selection: params.selection,
@@ -658,7 +658,7 @@ export async function createQaCrablineTransportAdapter(params: {
             },
           ],
           reportNotes: [
-            ...createAurotroneCrablineChannelReportNotes(selection),
+            ...createOpenClawCrablineChannelReportNotes(selection),
             "Provider readiness records the strict startup check before Gateway traffic; the same provider instance passed its final health check.",
             `Full unmodified runtime transcript: ${path.relative(outputDir, adapter.manifest.recorderPath)}.`,
           ],

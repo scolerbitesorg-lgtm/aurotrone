@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import type {
-  AurotroneCrablineInbound,
-  AurotroneCrablineInboundInput,
-  StartedAurotroneCrablineCorrelatedAdapter,
+  OpenClawCrablineInbound,
+  OpenClawCrablineInboundInput,
+  StartedOpenClawCrablineCorrelatedAdapter,
 } from "@aurotrone/crabline";
 import {
   parseQaTarget,
@@ -112,9 +112,9 @@ function resolveMatrixQaTarget(target: string) {
 }
 
 export function createCrablineProviderInboundInput(
-  adapter: StartedAurotroneCrablineCorrelatedAdapter,
+  adapter: StartedOpenClawCrablineCorrelatedAdapter,
   input: QaBusInboundMessageInput,
-): AurotroneCrablineInboundInput {
+): OpenClawCrablineInboundInput {
   const kind = input.conversation.kind === "direct" ? "direct" : "group";
   return {
     ...input,
@@ -147,9 +147,9 @@ export function createCrablineProviderInboundInput(
 }
 
 export function resolveCrablineStateConversation(params: {
-  adapter: StartedAurotroneCrablineCorrelatedAdapter;
+  adapter: StartedOpenClawCrablineCorrelatedAdapter;
   input: QaBusInboundMessageInput;
-  providerInbound: AurotroneCrablineInbound;
+  providerInbound: OpenClawCrablineInbound;
 }) {
   return params.adapter.channel === "matrix" || params.adapter.channel === "discord"
     ? params.input.conversation
@@ -157,7 +157,7 @@ export function resolveCrablineStateConversation(params: {
 }
 
 export function createCrablineProviderDelivery(
-  adapter: Pick<StartedAurotroneCrablineCorrelatedAdapter, "channel" | "createAgentDelivery">,
+  adapter: Pick<StartedOpenClawCrablineCorrelatedAdapter, "channel" | "createAgentDelivery">,
   target: string,
   threadId?: string,
 ) {
@@ -174,7 +174,7 @@ export function createCrablineProviderDelivery(
 }
 
 export function createCrablineProviderCorrelation(
-  adapter: StartedAurotroneCrablineCorrelatedAdapter,
+  adapter: StartedOpenClawCrablineCorrelatedAdapter,
   target: Pick<QaBusInboundMessageInput, "conversation" | "threadId">,
 ) {
   return adapter.createInbound({

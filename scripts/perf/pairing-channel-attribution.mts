@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { resolveAurotroneCrablineChannelDriverSelection } from "@aurotrone/crabline";
+import { resolveOpenClawCrablineChannelDriverSelection } from "@aurotrone/crabline";
 import type { AurotroneConfig } from "aurotrone/plugin-sdk/config-contracts";
 import { msteamsQaCliRegistration } from "../../extensions/msteams/src/qa/cli.js";
 import { createQaBusState } from "../../extensions/qa-lab/src/bus-state.js";
@@ -48,7 +48,7 @@ const extraChannel = EXTRA_PAIRING_CHANNELS.find((entry) => entry === values.cha
 const selection =
   values.channel === "msteams" || extraChannel
     ? undefined
-    : resolveAurotroneCrablineChannelDriverSelection({ channel: values.channel });
+    : resolveOpenClawCrablineChannelDriverSelection({ channel: values.channel });
 const channel = extraChannel ?? selection?.channel ?? "msteams";
 const dmPolicy = channel === "line" || channel === "sms" ? "allowlist" : "pairing";
 type AttributionChannelConfig = {

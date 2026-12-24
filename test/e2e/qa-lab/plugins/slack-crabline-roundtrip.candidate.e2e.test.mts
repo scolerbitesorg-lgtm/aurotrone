@@ -3,9 +3,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
-  resolveAurotroneCrablineChannelDriverSelection,
+  resolveOpenClawCrablineChannelDriverSelection,
   type ServerRequestEvent,
-  type StartedAurotroneCrablineAdapter,
+  type StartedOpenClawCrablineAdapter,
 } from "@aurotrone/crabline";
 import { isRecord } from "aurotrone/plugin-sdk/string-coerce-runtime";
 import { expect, it, vi } from "vitest";
@@ -20,7 +20,7 @@ import { runQaGatewayFixture, stopQaGatewayFixture } from "../../../helpers/qa-g
 import { createQaPluginEntryObservation } from "../../../helpers/qa-plugin-entry-observation.js";
 import { json, pluginIdentity, sha256 } from "./candidate-test-support.js";
 
-let startedAdapter: StartedAurotroneCrablineAdapter | undefined;
+let startedAdapter: StartedOpenClawCrablineAdapter | undefined;
 let retainedResources = false;
 function capturedAdapter() {
   return startedAdapter;
@@ -29,10 +29,10 @@ vi.mock("@aurotrone/crabline", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@aurotrone/crabline")>();
   return {
     ...actual,
-    startAurotroneCrablineAdapter: async (
-      ...args: Parameters<typeof actual.startAurotroneCrablineAdapter>
+    startOpenClawCrablineAdapter: async (
+      ...args: Parameters<typeof actual.startOpenClawCrablineAdapter>
     ) => {
-      const adapter = await actual.startAurotroneCrablineAdapter(...args);
+      const adapter = await actual.startOpenClawCrablineAdapter(...args);
       startedAdapter = adapter;
       return adapter;
     },
@@ -210,7 +210,7 @@ it.for(["nonstreaming", "default-streaming diagnostic"] as const)(
       startedAdapter = undefined;
       const activeTransport = await createQaCrablineTransportAdapter({
         outputDir: directory,
-        selection: resolveAurotroneCrablineChannelDriverSelection({ channel: "slack" }),
+        selection: resolveOpenClawCrablineChannelDriverSelection({ channel: "slack" }),
         state: bus,
       });
       transport = activeTransport;

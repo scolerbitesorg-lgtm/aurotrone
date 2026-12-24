@@ -1,4 +1,4 @@
-import { startAurotroneCrablineAdapter } from "@aurotrone/crabline";
+import { startOpenClawCrablineAdapter } from "@aurotrone/crabline";
 import { isRecord } from "aurotrone/plugin-sdk/string-coerce-runtime";
 import { expect, it } from "vitest";
 import { readQaScenarioById } from "./scenario-catalog.js";
@@ -18,7 +18,7 @@ it("uses the Telegram reply-chain sender's direct conversation identity", async 
   ) {
     throw new Error("expected a concrete direct-message fixture");
   }
-  const adapter = await startAurotroneCrablineAdapter({ channel: "telegram" });
+  const adapter = await startOpenClawCrablineAdapter({ channel: "telegram" });
   try {
     const request = adapter.createInbound({
       input: {

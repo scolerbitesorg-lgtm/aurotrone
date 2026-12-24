@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import path from "node:path";
-import { startAurotroneCrablineAdapter } from "@aurotrone/crabline";
+import { startOpenClawCrablineAdapter } from "@aurotrone/crabline";
 import { createDeferred } from "aurotrone/plugin-sdk/extension-shared";
 import { isRecord } from "aurotrone/plugin-sdk/string-coerce-runtime";
 import { withTempDir } from "aurotrone/plugin-sdk/test-env";
@@ -15,7 +15,7 @@ const record = createRequireRecord("record", "expected-record");
 
 it("relays Discord message bytes unchanged while rewriting transport endpoints", async () => {
   await withTempDir("qa-discord-relay-payload-", async (outputDir) => {
-    const adapter = await startAurotroneCrablineAdapter({
+    const adapter = await startOpenClawCrablineAdapter({
       channel: "discord",
       aurotroneConfig: {},
       recorderPath: path.join(outputDir, "discord.jsonl"),

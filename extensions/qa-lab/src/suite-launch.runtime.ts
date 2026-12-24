@@ -493,7 +493,7 @@ async function resolveQaFlowChannelGroups(
       },
     ];
   }
-  const { isCrablineServerChannel, AUROTRONE_CRABLINE_DEFAULT_CHANNEL } =
+  const { isCrablineServerChannel, OPENCLAW_CRABLINE_DEFAULT_CHANNEL } =
     await import("@aurotrone/crabline");
   if (runParams.expandScenarioChannels) {
     const groups = groupQaScenariosByExecutionCell(
@@ -502,7 +502,7 @@ async function resolveQaFlowChannelGroups(
         scenarios,
         channelDriver: "crabline",
         channel: runParams.channelId,
-        defaultChannel: AUROTRONE_CRABLINE_DEFAULT_CHANNEL,
+        defaultChannel: OPENCLAW_CRABLINE_DEFAULT_CHANNEL,
         supportsChannel: isCrablineServerChannel,
         expandChannels: true,
       }),
@@ -513,7 +513,7 @@ async function resolveQaFlowChannelGroups(
     }));
   }
   const channels = resolveQaSuiteScenarioChannels({
-    defaultChannel: AUROTRONE_CRABLINE_DEFAULT_CHANNEL,
+    defaultChannel: OPENCLAW_CRABLINE_DEFAULT_CHANNEL,
     explicitChannel: runParams.channelId,
     scenarios: [...scenarios],
   });
@@ -530,7 +530,7 @@ async function resolveQaFlowChannelGroups(
     channel,
     scenarios: scenarios.filter(
       (scenario) =>
-        (normalizeQaSuiteScenarioChannel(scenario) ?? AUROTRONE_CRABLINE_DEFAULT_CHANNEL) ===
+        (normalizeQaSuiteScenarioChannel(scenario) ?? OPENCLAW_CRABLINE_DEFAULT_CHANNEL) ===
         channel,
     ),
   }));

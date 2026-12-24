@@ -9,7 +9,7 @@ import {
 } from "node:http";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { resolveAurotroneCrablineChannelDriverSelection } from "@aurotrone/crabline";
+import { resolveOpenClawCrablineChannelDriverSelection } from "@aurotrone/crabline";
 import { rawDataToString } from "@aurotrone/gateway-client/websocket-data";
 import {
   GatewayClient,
@@ -365,7 +365,7 @@ describe("Discord show_widget contextual presenter process proof", () => {
     const scratch = tempDirs.make("aurotrone-discord-attachment-e2e-");
     const discordTransport = await createQaCrablineTransportAdapter({
       outputDir: scratch,
-      selection: resolveAurotroneCrablineChannelDriverSelection({ channel: "discord" }),
+      selection: resolveOpenClawCrablineChannelDriverSelection({ channel: "discord" }),
     });
     cleanups.push(() => discordTransport.cleanupAfterGatewayStop());
     const transportEnv = discordTransport.createRuntimeEnvPatch();
