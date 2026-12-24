@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { spawn } from "node:child_process";
-import { closeSync, openSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { closeSync, openSync, readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -425,6 +425,44 @@ export async function buildPackageArtifacts(
 
   console.error("==> Building Aurotrone package artifacts");
   await runImpl("pnpm", ["run", "build"], sourceDir, { env: buildEnv, timeoutMs });
+  assertBuiltCommitMatchesCheckout(sourceDir);
+}
+
+function assertBuiltCommitMatchesCheckout(sourceDir: string): void {
+  let head: string;
+  try {
+    head = execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: sourceDir,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .trim()
+      .toLowerCase();
+  } catch {
+    return; // A tree without a checkout has nothing to compare against.
+  }
+  if (!/^[0-9a-f]{40}$/u.test(head)) {
+    return;
+  }
+  let named = "";
+  try {
+    named = String(
+      (
+        JSON.parse(readFileSync(path.join(sourceDir, "dist", "build-info.json"), "utf8")) as {
+          commit?: unknown;
+        }
+      ).commit ?? "",
+    )
+      .trim()
+      .toLowerCase();
+  } catch {
+    throw new Error("build produced no readable dist/build-info.json");
+  }
+  if (named !== head) {
+    throw new Error(
+      `dist/build-info.json names commit ${named || "<none>"} but the checkout is ${head}; a GIT_COMMIT/GIT_SHA override is stale`,
+    );
+  }
 }
 
 async function runCapture(command: string, args: string[], cwd: string, options: RunOptions = {}) {
